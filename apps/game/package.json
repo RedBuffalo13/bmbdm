@@ -1,0 +1,17 @@
+{
+  "name": "@bmbdm/game",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@bmbdm/game-core": "workspace:*",
+    "@bmbdm/maps": "workspace:*",
+    "@bmbdm/net-protocol": "workspace:*",
+    "three": "0.187.0"
+  }
+}

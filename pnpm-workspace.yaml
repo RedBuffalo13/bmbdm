@@ -1,0 +1,11 @@
+packages:
+  - apps/*
+  - packages/*
+  - tools/*
+
+nodeLinker: hoisted
+linkWorkspacePackages: true
+injectWorkspacePackages: true
+dedupeInjectedDeps: false
+workspaceConcurrency: 1
+hoistWorkspacePackages: false

@@ -1,0 +1,128 @@
+{
+  "assets": {
+    "Fabric019": {
+      "archiveBytes": 7577528,
+      "archiveSha256": "a6a9310516750214fc4e3e9e05269035d76670223c45d7810f3d89ad67b46562",
+      "downloadUrl": "https://acg-download.struffelproductions.com/file/ambientCG-Web/download/Fabric019_w6BnNVMD/Fabric019_1K-JPG.zip",
+      "license": "CC0",
+      "maps": {
+        "Color": {
+          "bytes": 576993,
+          "sha256": "aa6dfd091735228f85545906014ad0755c03e67ce2d53eea8523f620b6d22146"
+        },
+        "NormalGL": {
+          "bytes": 2177428,
+          "sha256": "ae72fff5f8c645d1749604c1775b22e10d4b9a1b458cb51780dd92e00c5eaab3"
+        },
+        "Roughness": {
+          "bytes": 438520,
+          "sha256": "dd0240cdc492fb104bca2f7ec1386da9bf7b6d837b1ecfcca1f349381a7edc53"
+        }
+      },
+      "skippedMembers": 8,
+      "url": "https://ambientcg.com/get?file=Fabric019_1K-JPG.zip"
+    },
+    "Fabric048": {
+      "archiveBytes": 6570548,
+      "archiveSha256": "7f97ed27675f06a164713feb0704b80e57d8597f395b03ad979e763db57193ee",
+      "downloadUrl": "https://acg-download.struffelproductions.com/file/ambientCG-Web/download/Fabric048_LE6ns8j2/Fabric048_1K-JPG.zip",
+      "license": "CC0",
+      "maps": {
+        "AmbientOcclusion": {
+          "bytes": 569404,
+          "sha256": "cb601518a8721c27c42b0e7f92bbe2d19ad4b577973d2128d34679cd57bde04b"
+        },
+        "Color": {
+          "bytes": 535131,
+          "sha256": "8d69eed812a4ba416ac24024056c4ee3e7ef5ea09d5c07d0bc7d064d09dcba91"
+        },
+        "NormalGL": {
+          "bytes": 1646964,
+          "sha256": "c5136de5acb31421722c1d52d817482f983b09fb322984f0b7f9b1496ebed2be"
+        },
+        "Roughness": {
+          "bytes": 493767,
+          "sha256": "b630e0d694dcf07c47f4d555b0f689e4cd6d8706cdf2f8c498fa805c8f541907"
+        }
+      },
+      "skippedMembers": 7,
+      "url": "https://ambientcg.com/get?file=Fabric048_1K-JPG.zip"
+    },
+    "Metal010": {
+      "archiveBytes": 5153516,
+      "archiveSha256": "01b03853f1937aaa98870228912f7f73eb574af3b12035b7b4e1fd879a6039ea",
+      "downloadUrl": "https://acg-download.struffelproductions.com/file/ambientCG-Web/download/Metal010_jBNvVcIX/Metal010_1K-JPG.zip",
+      "license": "CC0",
+      "maps": {
+        "Color": {
+          "bytes": 884918,
+          "sha256": "f1137f5b80564670faad3611658819325c001eceb65c52b2a3392c6e80f72998"
+        },
+        "Metalness": {
+          "bytes": 4257,
+          "sha256": "843102638fa0a5bf897888868877efab8ccdc4cb84a48e57bdb52bfb30f5e714"
+        },
+        "NormalGL": {
+          "bytes": 820647,
+          "sha256": "634d074fe971056ce800e8c982cb29a9bec3f377d08b2c30f7e5efd837f751e6"
+        },
+        "Roughness": {
+          "bytes": 544196,
+          "sha256": "d37fb03651cc792aaaa0bde4ae2d4820cd7eddac468f418fff62119e487b5063"
+        }
+      },
+      "skippedMembers": 7,
+      "url": "https://ambientcg.com/get?file=Metal010_1K-JPG.zip"
+    },
+    "Metal016": {
+      "archiveBytes": 7338557,
+      "archiveSha256": "6bb721f1ede08d8d55a5e697de501776f2696267295195323ffac9a5d6d5713a",
+      "downloadUrl": "https://acg-download.struffelproductions.com/file/ambientCG-Web/download/Metal016_6x51Xjvk/Metal016_1K-JPG.zip",
+      "license": "CC0",
+      "maps": {
+        "Color": {
+          "bytes": 1261784,
+          "sha256": "52aa55b60ef6dbd26d16593fed422e7f1f7941de108434db73e802ddc5f121f3"
+        },
+        "Metalness": {
+          "bytes": 525585,
+          "sha256": "1d0fe9eb93ee8124bc4512115fabbe75b1ad37b72d638b240b77dd3a309f4365"
+        },
+        "NormalGL": {
+          "bytes": 1444128,
+          "sha256": "aac7e81d76cdc271177e812830ae2f7f3dac1d2b13d61821a9824bcf7311fce3"
+        },
+        "Roughness": {
+          "bytes": 524497,
+          "sha256": "473e613c789fb6fe93889fa3887d8bb4ef2c9e6ba9dbed2c8e51f2571edd24cf"
+        }
+      },
+      "skippedMembers": 7,
+      "url": "https://ambientcg.com/get?file=Metal016_1K-JPG.zip"
+    },
+    "Rubber001": {
+      "archiveBytes": 8442514,
+      "archiveSha256": "9723fabed24f7befcdad24e953f44347a7b91e1d0c37a4fb5e31835e61c0902b",
+      "downloadUrl": "https://acg-download.struffelproductions.com/file/ambientCG-Web/download/Rubber001_5kbgWDR4/Rubber001_1K-JPG.zip",
+      "license": "CC0",
+      "maps": {
+        "Color": {
+          "bytes": 1214631,
+          "sha256": "7c21fce70162c5ec96b2e4d84ab82f4091da518f282740070641c5e0cb789c47"
+        },
+        "NormalGL": {
+          "bytes": 2121400,
+          "sha256": "56171151fe05d34be6009956ada271bd8a5a25684adde974b663bd3388cbd530"
+        },
+        "Roughness": {
+          "bytes": 756350,
+          "sha256": "f7a278308467910906c7c2c3c5962403199a5500aaa2f609fa44c3b7513baeed"
+        }
+      },
+      "skippedMembers": 7,
+      "url": "https://ambientcg.com/get?file=Rubber001_1K-JPG.zip"
+    }
+  },
+  "license": "CC0",
+  "source": "ambientCG"
+}

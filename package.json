@@ -1,0 +1,37 @@
+{
+  "name": "bmbdm-fps-horror",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.29.1",
+  "engines": {
+    "node": ">=24.0.0",
+    "pnpm": ">=11.29.1"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @bmbdm/game dev",
+    "dev:server": "pnpm --filter @bmbdm/server dev",
+    "build": "pnpm run build:libs && pnpm --filter @bmbdm/server build && pnpm --filter @bmbdm/game build",
+    "lint": "eslint .",
+    "typecheck": "pnpm run build:libs && pnpm -r --if-present --workspace-concurrency=1 typecheck",
+    "test": "pnpm -r --if-present --workspace-concurrency=1 test",
+    "sync:workspace": "node scripts/sync-workspace-packages.mjs",
+    "package:deploy": "node scripts/package-deployment.mjs",
+    "deploy": "node scripts/package-deployment.mjs && py scripts/deploy-upload.py",
+    "deploy:upload": "py scripts/deploy-upload.py",
+    "assets:player-suit": "node tools/baku-authoring/build-player-suit.mjs",
+    "assets:reactor-props": "node tools/baku-authoring/build-reactor-props.mjs",
+    "assets:check": "node tools/asset-pipeline/dist/cli.js assets/generated/runtime",
+    "build:libs": "pnpm --filter @bmbdm/game-core build && pnpm run sync:workspace && pnpm --filter @bmbdm/net-protocol build && pnpm run sync:workspace && pnpm --filter @bmbdm/maps build && pnpm run sync:workspace && pnpm --filter @bmbdm/asset-pipeline build",
+    "assets:reactor-creatures": "node tools/baku-authoring/build-reactor-creatures.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/three": "0.187.0",
+    "eslint": "10.17.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.75.0",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  }
+}

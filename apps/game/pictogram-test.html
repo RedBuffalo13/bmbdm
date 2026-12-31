@@ -1,0 +1,16 @@
+<!doctype html>
+<html>
+<body style="background:#1a2028;margin:0;display:flex;gap:16px;padding:16px">
+<script type="module">
+import { createPowerupPictogramTexture } from "/src/render/procedural-textures.ts";
+for (const type of ["bomb-capacity", "blast-range", "speed"]) {
+  const texture = createPowerupPictogramTexture(type);
+  const canvas = texture.image;
+  canvas.style.width = "110px";
+  canvas.style.height = "110px";
+  canvas.style.border = "1px solid #444";
+  document.body.appendChild(canvas);
+}
+</script>
+</body>
+</html>

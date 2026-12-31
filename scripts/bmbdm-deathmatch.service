@@ -1,0 +1,36 @@
+[Unit]
+Description=BMBDM FPS Horror DeathMatch server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bmbdm
+Group=bmbdm
+WorkingDirectory=/opt/bmbdm/server
+Environment=HOST=0.0.0.0
+Environment=PORT=80
+Environment=STATIC_ROOT=/opt/bmbdm/public
+Environment=MAX_ROOMS=6
+ExecStart=/opt/node-v24.24.0-linux-x64/bin/node /opt/bmbdm/server/dist/index.js
+Restart=always
+RestartSec=2s
+UMask=0022
+SyslogIdentifier=bmbdm-deathmatch
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target
