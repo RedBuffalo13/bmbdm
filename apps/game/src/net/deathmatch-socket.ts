@@ -37,7 +37,7 @@ interface StoredReconnect {
 
 function readStoredReconnect(): StoredReconnect | null {
   try {
-    const raw = sessionStorage.getItem(RECONNECT_STORAGE_KEY);
+    const raw = localStorage.getItem(RECONNECT_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<StoredReconnect>;
     if (typeof parsed.room !== "string" || typeof parsed.token !== "string") return null;
@@ -49,7 +49,7 @@ function readStoredReconnect(): StoredReconnect | null {
 
 function writeStoredReconnect(entry: StoredReconnect): void {
   try {
-    sessionStorage.setItem(RECONNECT_STORAGE_KEY, JSON.stringify(entry));
+    localStorage.setItem(RECONNECT_STORAGE_KEY, JSON.stringify(entry));
   } catch {
     // storage unavailable — reconnect degrades to a fresh join
   }
@@ -57,7 +57,7 @@ function writeStoredReconnect(entry: StoredReconnect): void {
 
 export function clearStoredReconnect(): void {
   try {
-    sessionStorage.removeItem(RECONNECT_STORAGE_KEY);
+    localStorage.removeItem(RECONNECT_STORAGE_KEY);
   } catch {
     // storage unavailable
   }
