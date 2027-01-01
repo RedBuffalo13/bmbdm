@@ -454,3 +454,38 @@ Closed successfully. Final verification:
 ### Next starting point
 
 Collect the user's manual playtest verdict on slime trails, broodmass slime bombs and symmetric arena layouts. Trail visual loudness and slime density are material/ruleset-only tweaks if tuning is needed. Hand anatomy refinement, touch-on-hardware and client FPS measurement remain user-deferred.
+## ses10 — megaplan M0–M3: instrumentation, CI, protocol v5 reconnect, bomb kicking, body blocking
+
+**Date:** 2027-01-01
+**Folder:** `docs/WorkSession/ses10/`
+**Status:** closed
+
+### Rationale
+
+User-approved megaplan to close the proof-base gap: no FPS measurement, no round
+statistics, no CI, no reconnect, no round-ready flow — plus two gameplay gaps
+(bomb kicking, body blocking) decided by fiat.
+
+### What was done
+
+1. M0: development-plan actualized to v1.0 (multi-room/queue/chat/hardening recorded); deathmatch baseline amended.
+2. M1: client perf telemetry (F3 overlay behind `?debug=1`, perf-report to journald), round-stats accumulator, GitHub Actions CI — first run caught a real typecheck fixture bug; 3/3 runs green since.
+3. M2: protocol v5 — reconnect tokens with 60s grace (slot + round progress preserved), round-ready flow; client auto-reconnect with backoff and localStorage-persisted token keyed to room.
+4. M3: bomb-kick powerup end-to-end (contact kick, sliding phase, rendering, HUD, audio, map placements) and body blocking behind a ruleset rollback flag.
+5. Deployed to production; verified by real browser tab-kill smoke — server journal shows `join → disconnect (held) → rejoin` on the same slot within 15s, token rotated.
+
+### Result
+
+Closed successfully. Production on protocol v5. Final verification: build/lint/typecheck exit 0; **160 tests passed**; protocol e2e PASS; CI 3/3 green; production health `protocolVersion: 5`; tab-kill reconnect confirmed in server journal. Backup `/opt/bmbdm-prev-20270101-181910`.
+
+### Main session files
+
+- `docs/WorkSession/ses10/megaplan.md` (the approved plan)
+- `docs/WorkSession/ses10/ses10_overview.md`
+- `docs/WorkSession/ses10/ses10_changes_list.md`
+- `docs/WorkSession/ses10/ses10_problems_and_solutions.md`
+- `docs/WorkSession/ses10/ses10_report.md`
+
+### Next starting point
+
+Megaplan phases M4–M7 remain: content assets (exit hatch, wall/rib, powerup props), creature animation (gated on FPS baseline — collect real perf-report data first), rate-limit + bundle size, and the 3–4 player playtest package with balance iteration. The playtest is the critical proof gate: round-ready flow, body blocking under latency, and death readability have only unit-level evidence. Two process lessons recorded in the context cache: Python text-mode writes CRLF-pollute this LF repo; `pnpm deploy` does not build — always build first.
