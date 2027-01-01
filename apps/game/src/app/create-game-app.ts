@@ -3,8 +3,33 @@ import { detectDefaultInputKind } from "../input/create-input-source.js";
 import type { InputKind } from "../input/input-source.js";
 import { ChatSocket } from "../net/chat-socket.js";
 import { ChatPanel } from "../ui/chat-panel.js";
-import { createDeathmatchMode } from "./deathmatch-mode.js";
-import { createSoloMode } from "./solo-mode.js";
+
+type SoloModeFactory = typeof import("./solo-mode.js").createSoloMode;
+type DeathmatchModeFactory = typeof import("./deathmatch-mode.js").createDeathmatchMode;
+
+let soloModePromise: Promise<SoloModeFactory> | null = null;
+function loadSoloMode(): Promise<SoloModeFactory> {
+  soloModePromise ??= import("./solo-mode.js").then(
+    (module) => module.createSoloMode,
+    (error: unknown) => {
+      soloModePromise = null;
+      throw error;
+    },
+  );
+  return soloModePromise;
+}
+
+let deathmatchModePromise: Promise<DeathmatchModeFactory> | null = null;
+function loadDeathmatchMode(): Promise<DeathmatchModeFactory> {
+  deathmatchModePromise ??= import("./deathmatch-mode.js").then(
+    (module) => module.createDeathmatchMode,
+    (error: unknown) => {
+      deathmatchModePromise = null;
+      throw error;
+    },
+  );
+  return deathmatchModePromise;
+}
 
 function defaultServerUrl(): string {
   const host = window.location.hostname || "localhost";
@@ -156,6 +181,9 @@ export function createGameApp(root: HTMLElement): void {
   menu.append(panel);
   root.append(menu);
 
+  void loadSoloMode().catch(() => undefined);
+  void loadDeathmatchMode().catch(() => undefined);
+
   const chatPanel = new ChatPanel();
   const chatSocket = new ChatSocket({
     onMessage: (scope, message) => {
@@ -192,8 +220,16 @@ export function createGameApp(root: HTMLElement): void {
   soloButton.addEventListener("click", () => {
     const inputKind = selectedInputKind();
     window.localStorage.setItem("bmbdm-input-kind", inputKind);
-    menu.remove();
-    createSoloMode(root, { inputKind });
+    soloButton.disabled = true;
+    void loadSoloMode().then(
+      (createSoloMode) => {
+        menu.remove();
+        createSoloMode(root, { inputKind });
+      },
+      () => {
+        soloButton.disabled = false;
+      },
+    );
   });
 
   form.addEventListener("submit", (event) => {
@@ -207,18 +243,26 @@ export function createGameApp(root: HTMLElement): void {
     }
     const inputKind = selectedInputKind();
     window.localStorage.setItem("bmbdm-input-kind", inputKind);
-    menu.remove();
-    chatPanel.setScope("room");
-    createDeathmatchMode(root, {
-      serverUrl,
-      playerName,
-      inputKind,
-      ...(roomInput.value.trim() ? { roomCode: roomInput.value.trim() } : {}),
-      onRoomJoined: (code) => {
-        chatPanel.setScope("room", code);
-        chatSocket.setScope("room", code);
+    deathmatchButton.disabled = true;
+    void loadDeathmatchMode().then(
+      (createDeathmatchMode) => {
+        menu.remove();
+        chatPanel.setScope("room");
+        createDeathmatchMode(root, {
+          serverUrl,
+          playerName,
+          inputKind,
+          ...(roomInput.value.trim() ? { roomCode: roomInput.value.trim() } : {}),
+          onRoomJoined: (code) => {
+            chatPanel.setScope("room", code);
+            chatSocket.setScope("room", code);
+          },
+        });
       },
-    });
+      () => {
+        deathmatchButton.disabled = false;
+      },
+    );
   });
 
   const queryInput = params.get("input");
@@ -227,22 +271,26 @@ export function createGameApp(root: HTMLElement): void {
       ? queryInput
       : initialKind;
   if (params.get("mode") === "solo") {
-    menu.remove();
-    createSoloMode(root, { inputKind: directKind });
+    void loadSoloMode().then((createSoloMode) => {
+      menu.remove();
+      createSoloMode(root, { inputKind: directKind });
+    });
   } else if (params.get("mode") === "deathmatch") {
     const serverUrl = serverInput.value.trim();
     if (validWebSocketUrl(serverUrl)) {
-      menu.remove();
-      chatPanel.setScope("room");
-      createDeathmatchMode(root, {
-        serverUrl,
-        playerName: nameInput.value.trim() || "Runner",
-        inputKind: directKind,
-        ...(roomInput.value.trim() ? { roomCode: roomInput.value.trim() } : {}),
-        onRoomJoined: (code) => {
-          chatPanel.setScope("room", code);
-          chatSocket.setScope("room", code);
-        },
+      void loadDeathmatchMode().then((createDeathmatchMode) => {
+        menu.remove();
+        chatPanel.setScope("room");
+        createDeathmatchMode(root, {
+          serverUrl,
+          playerName: nameInput.value.trim() || "Runner",
+          inputKind: directKind,
+          ...(roomInput.value.trim() ? { roomCode: roomInput.value.trim() } : {}),
+          onRoomJoined: (code) => {
+            chatPanel.setScope("room", code);
+            chatSocket.setScope("room", code);
+          },
+        });
       });
     }
   }
