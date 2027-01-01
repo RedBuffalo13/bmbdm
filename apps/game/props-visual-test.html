@@ -1,0 +1,52 @@
+<!doctype html>
+<html>
+<body style="background:#000;margin:0">
+<script type="module">
+import { ReactorRenderer } from "/src/render/reactor-renderer.ts";
+import { loadReactorPropFactory } from "/src/render/reactor-props-glb.ts";
+
+const layout = [
+  "#########",
+  "#.......#",
+  "#.......#",
+  "#.......#",
+  "#.......#",
+  "#.......#",
+  "#########",
+];
+
+const propFactory = await loadReactorPropFactory("/reactor-props.glb");
+const renderer = new ReactorRenderer(document.body, { layout, exitTile: { x: 7, y: 5 } }, undefined, propFactory);
+
+const state = {
+  softBlocks: {},
+  bombs: [{ id: 1, tile: { x: 1, y: 5 }, range: 2 }],
+  explosions: [],
+  enemies: [],
+  powerups: [
+    { id: 1, type: "bomb-capacity", tile: { x: 2, y: 3 }, revealed: true },
+    { id: 2, type: "blast-range", tile: { x: 3, y: 3 }, revealed: true },
+    { id: 3, type: "speed", tile: { x: 4, y: 3 }, revealed: true },
+    { id: 4, type: "bomb-kick", tile: { x: 5, y: 3 }, revealed: true },
+  ],
+  exit: { tile: { x: 7, y: 5 }, revealed: true, unlocked: false },
+};
+
+// camera stands at (3.5, 5) in tile coords looking north (-z) toward the powerups
+const params = new URLSearchParams(location.search);
+const camPos = { x: Number(params.get("cx") ?? "3.5"), y: Number(params.get("cy") ?? "5.2") };
+renderer.build(state, camPos);
+const unlocked = params.get("unlocked") === "1";
+if (unlocked) state.exit.unlocked = true;
+const yaw = Number(params.get("yaw") ?? "0.35");
+let frame = 0;
+function loop() {
+  renderer.sync(state, camPos, yaw, -0.12);
+  frame += 1;
+  if (frame < 40) requestAnimationFrame(loop);
+  else window.__propsReady = true;
+}
+loop();
+</script>
+</body>
+</html>

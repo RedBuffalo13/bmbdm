@@ -24,6 +24,17 @@ const organicGlow = makeMaterial("OrganicGlow", [0.32, 0.78, 0.25], 0.0, 0.28, [
 const chargeBody = makeMaterial("ChargeBody", [0.035, 0.05, 0.055], 0.82, 0.32);
 const chargeFrame = makeMaterial("ChargeFrame", [0.12, 0.16, 0.16], 0.78, 0.38);
 const chargeGlow = makeMaterial("ChargeGlow", [0.04, 0.8, 0.9], 0.18, 0.28, [0.02, 0.9, 1.0], 1.8);
+const powerupCasing = makeMaterial("PowerupCasing", [0.06, 0.075, 0.08], 0.78, 0.34);
+const powerupTrim = makeMaterial("PowerupTrim", [0.14, 0.17, 0.17], 0.7, 0.42);
+const powerupCoreBomb = makeMaterial("PowerupCoreBomb", [0.1, 0.55, 0.85], 0.2, 0.3, [0.05, 0.65, 1.0], 2.2);
+const powerupCoreFlame = makeMaterial("PowerupCoreFlame", [0.85, 0.6, 0.08], 0.15, 0.32, [1.0, 0.62, 0.06], 2.2);
+const powerupCoreSpeed = makeMaterial("PowerupCoreSpeed", [0.3, 0.8, 0.2], 0.15, 0.3, [0.25, 1.0, 0.15], 2.2);
+const powerupCoreKick = makeMaterial("PowerupCoreKick", [0.55, 0.25, 0.85], 0.2, 0.3, [0.6, 0.2, 1.0], 2.2);
+const exitFrame = makeMaterial("ExitFrame", [0.08, 0.095, 0.1], 0.82, 0.36);
+const exitLid = makeMaterial("ExitLid", [0.16, 0.19, 0.2], 0.72, 0.44);
+const exitHazard = makeMaterial("ExitHazard", [0.72, 0.47, 0.045], 0.28, 0.58);
+const exitLamp = makeMaterial("ExitLamp", [0.6, 0.1, 0.08], 0.1, 0.3, [1.0, 0.08, 0.04], 2.4);
+const wallPlate = makeMaterial("WallPlate", [0.16, 0.19, 0.2], 0.68, 0.5);
 
 function empty(name, parent, location) {
   const object = D.objects.new(name, null);
@@ -108,6 +119,19 @@ function cylinder(name, material, parent, location, radius, depth, vertices = 14
   });
   const object = C.object;
   return finish(object, name, material, parent, location, bevelWidth, rotation);
+}
+
+function cone(name, material, parent, location, radius1, depth, vertices = 12, rotation = null) {
+  bpy.ops.mesh.primitive_cone_add({
+    vertices,
+    radius1,
+    radius2: 0,
+    depth,
+    end_fill_type: "TRIFAN",
+    location: [0, 0, 0],
+  });
+  const object = C.object;
+  return finish(object, name, material, parent, location, 0, rotation);
 }
 
 function cargoCornerPosts(root, prefix, width, height) {
@@ -265,12 +289,185 @@ buildOrganicBlockA(organicA);
 buildOrganicBlockB(organicB);
 buildPlasmaCharge(plasmaCharge);
 
+function buildPowerupBomb(root) {
+  sphere("PowerupBombBody", powerupCasing, root, [0, 0, 0.3], [0.17, 0.17, 0.17], 14, 9);
+  cylinder("PowerupBombEquatorBand", powerupCoreBomb, root, [0, 0, 0.3], 0.175, 0.05, 14, 0.004);
+  cylinder("PowerupBombFuseKnob", powerupTrim, root, [0, 0, 0.47], 0.045, 0.07, 10, 0.006);
+  sphere("PowerupBombFuseGlow", powerupCoreBomb, root, [0, 0, 0.52], [0.035, 0.035, 0.035], 10, 6);
+  for (const angle of [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3]) {
+    const x = Math.cos(angle) * 0.15;
+    const y = Math.sin(angle) * 0.15;
+    box("PowerupBombFin", powerupTrim, root, [x, y, 0.14], [0.05, 0.05, 0.14], 0.006, [0, 0, angle]);
+  }
+  cylinder("PowerupBombBase", powerupTrim, root, [0, 0, 0.1], 0.12, 0.06, 12, 0.008);
+}
+
+function buildPowerupFlame(root) {
+  sphere("PowerupFlameCore", powerupCoreFlame, root, [0, 0, 0.32], [0.12, 0.12, 0.12], 12, 8);
+  for (let index = 0; index < 8; index += 1) {
+    const angle = (index / 8) * Math.PI * 2;
+    const tilt = 0.5 + (index % 2) * 0.35;
+    const x = Math.cos(angle) * 0.13;
+    const y = Math.sin(angle) * 0.13;
+    cone(
+      "PowerupFlameSpike",
+      powerupCoreFlame,
+      root,
+      [x * 1.5, y * 1.5, 0.32 + Math.sin(tilt) * 0.1],
+      0.045,
+      0.3,
+      8,
+      [Math.cos(angle) * tilt, -Math.sin(angle) * tilt, 0],
+    );
+  }
+  cone("PowerupFlameCrownSpike", powerupCoreFlame, root, [0, 0, 0.52], 0.05, 0.26, 8);
+  cylinder("PowerupFlameMount", powerupCasing, root, [0, 0, 0.14], 0.1, 0.1, 12, 0.008);
+  sphere("PowerupFlameMountRing", powerupTrim, root, [0, 0, 0.19], [0.11, 0.11, 0.04], 12, 6);
+}
+
+function buildPowerupSpeed(root) {
+  box("PowerupSpeedSpine", powerupCasing, root, [0, 0.02, 0.32], [0.07, 0.07, 0.44], 0.01);
+  for (const [z, width] of [
+    [0.2, 0.34],
+    [0.34, 0.3],
+    [0.48, 0.26],
+  ]) {
+    for (const side of [-1, 1]) {
+      box(
+        "PowerupSpeedChevron",
+        powerupCoreSpeed,
+        root,
+        [side * width * 0.28, 0, z],
+        [width * 0.62, 0.05, 0.07],
+        0.008,
+        [0, 0, side * -0.62],
+      );
+    }
+  }
+  cylinder("PowerupSpeedBase", powerupTrim, root, [0, 0, 0.09], 0.11, 0.06, 12, 0.008);
+}
+
+function buildPowerupKick(root) {
+  box("PowerupKickFoot", powerupCasing, root, [0, -0.05, 0.16], [0.16, 0.38, 0.13], 0.03);
+  box("PowerupKickToe", powerupCasing, root, [0, -0.24, 0.19], [0.15, 0.14, 0.11], 0.035);
+  box("PowerupKickAnkle", powerupCasing, root, [0, 0.1, 0.32], [0.15, 0.16, 0.26], 0.03);
+  box("PowerupKickSole", powerupTrim, root, [0, -0.06, 0.09], [0.18, 0.44, 0.05], 0.012);
+  box("PowerupKickSoleGlowFront", powerupCoreKick, root, [0, -0.27, 0.09], [0.16, 0.03, 0.045], 0.006);
+  for (const side of [-1, 1]) {
+    box("PowerupKickSoleGlowSide", powerupCoreKick, root, [side * 0.095, -0.06, 0.09], [0.02, 0.4, 0.045], 0.004);
+    box("PowerupKickStrap", powerupCoreKick, root, [0, 0.02 + side * 0.045, 0.42], [0.16, 0.035, 0.045], 0.006);
+  }
+}
+
+function buildExitHatch(root) {
+  cylinder("ExitHatchFlange", exitFrame, root, [0, 0, 0.03], 0.82, 0.06, 24, 0.012);
+  cylinder("ExitHatchLidDisc", exitLid, root, [0, 0, 0.075], 0.64, 0.05, 24, 0.01);
+  for (let index = 0; index < 6; index += 1) {
+    const angle = (index / 6) * Math.PI;
+    box("ExitHatchLidRib", exitFrame, root, [0, 0, 0.105], [1.16, 0.07, 0.035], 0.008, [0, 0, angle]);
+  }
+  cylinder("ExitHatchHub", exitFrame, root, [0, 0, 0.13], 0.17, 0.07, 16, 0.01);
+  cylinder("ExitHatchHubHazardRing", exitHazard, root, [0, 0, 0.14], 0.19, 0.025, 16, 0.004);
+  for (let index = 0; index < 8; index += 1) {
+    const angle = (index / 8) * Math.PI * 2 + Math.PI / 8;
+    const x = Math.cos(angle) * 0.73;
+    const y = Math.sin(angle) * 0.73;
+    sphere("ExitHatchLamp", exitLamp, root, [x, y, 0.07], [0.05, 0.05, 0.04], 10, 6);
+  }
+  for (let index = 0; index < 4; index += 1) {
+    const angle = (index / 4) * Math.PI * 2;
+    const x = Math.cos(angle) * 0.78;
+    const y = Math.sin(angle) * 0.78;
+    box("ExitHatchClamp", exitFrame, root, [x, y, 0.08], [0.12, 0.12, 0.1], 0.012, [0, 0, angle]);
+  }
+  for (let index = 0; index < 12; index += 1) {
+    const angle = (index / 12) * Math.PI * 2;
+    const x = Math.cos(angle) * 0.88;
+    const y = Math.sin(angle) * 0.88;
+    cylinder("ExitHatchBolt", exitLid, root, [x, y, 0.045], 0.028, 0.05, 8, 0.004);
+  }
+}
+
+const powerupBombRoot = empty("PowerupBomb", null, [0, 3.2, 0]);
+const powerupFlameRoot = empty("PowerupFlame", null, [2.5, 3.2, 0]);
+const powerupSpeedRoot = empty("PowerupSpeed", null, [5, 3.2, 0]);
+const powerupKickRoot = empty("PowerupKick", null, [7.5, 3.2, 0]);
+const exitHatchRoot = empty("ExitHatch", null, [10, 3.2, 0]);
+
+buildPowerupBomb(powerupBombRoot);
+buildPowerupFlame(powerupFlameRoot);
+buildPowerupSpeed(powerupSpeedRoot);
+buildPowerupKick(powerupKickRoot);
+buildExitHatch(exitHatchRoot);
+
+function wallFaceBox(root, name, face, tangentOffset, z, alongFace, outDepth, height) {
+  const angle = (face / 4) * Math.PI * 2;
+  const outX = Math.cos(angle);
+  const outY = Math.sin(angle);
+  const tangentX = -Math.sin(angle);
+  const tangentY = Math.cos(angle);
+  const outward = 0.93 + outDepth / 2;
+  const dimensions = face % 2 === 0
+    ? [outDepth, alongFace, height]
+    : [alongFace, outDepth, height];
+  box(
+    name,
+    wallPlate,
+    root,
+    [outX * outward + tangentX * tangentOffset, outY * outward + tangentY * tangentOffset, z],
+    dimensions,
+    0,
+  );
+}
+
+function buildWallModuleA(root) {
+  box("WallACore", wallPlate, root, [0, 0, 1.5], [1.86, 1.86, 3.0], 0);
+  for (const face of [0, 1, 2, 3]) {
+    for (const offset of [-0.48, 0.48]) {
+      wallFaceBox(root, "WallARib", face, offset, 1.5, 0.2, 0.07, 2.92);
+    }
+    for (const z of [0.14, 2.86]) {
+      wallFaceBox(root, "WallARail", face, 0, z, 1.7, 0.06, 0.1);
+    }
+  }
+  box("WallATopCap", wallPlate, root, [0, 0, 2.95], [2.0, 2.0, 0.1], 0);
+}
+
+function buildWallModuleB(root) {
+  box("WallBCore", wallPlate, root, [0, 0, 1.5], [1.86, 1.86, 3.0], 0);
+  for (const face of [0, 1, 2, 3]) {
+    for (const offset of [-0.58, 0, 0.58]) {
+      wallFaceBox(root, "WallBRib", face, offset, 1.5, offset === 0 ? 0.3 : 0.12, 0.07, 2.92);
+    }
+    wallFaceBox(root, "WallBMidRail", face, 0, 1.5, 1.7, 0.055, 0.09);
+    for (const z of [0.14, 2.86]) {
+      wallFaceBox(root, "WallBRail", face, 0, z, 1.7, 0.06, 0.1);
+    }
+  }
+  box("WallBTopCap", wallPlate, root, [0, 0, 2.95], [2.0, 2.0, 0.1], 0);
+}
+
+const wallModuleARoot = empty("WallModuleA", null, [0, 6.6, 0]);
+const wallModuleBRoot = empty("WallModuleB", null, [2.5, 6.6, 0]);
+
+buildWallModuleA(wallModuleARoot);
+buildWallModuleB(wallModuleBRoot);
+
 const consolidation = [
+
+
   joinMeshesByMaterial(cargoA),
   joinMeshesByMaterial(cargoB),
   joinMeshesByMaterial(organicA),
   joinMeshesByMaterial(organicB),
   joinMeshesByMaterial(plasmaCharge),
+  joinMeshesByMaterial(powerupBombRoot),
+  joinMeshesByMaterial(powerupFlameRoot),
+  joinMeshesByMaterial(powerupSpeedRoot),
+  joinMeshesByMaterial(powerupKickRoot),
+  joinMeshesByMaterial(exitHatchRoot),
+  joinMeshesByMaterial(wallModuleARoot),
+  joinMeshesByMaterial(wallModuleBRoot),
 ];
 
 await ba.session.save({ path: params.blendOutput });

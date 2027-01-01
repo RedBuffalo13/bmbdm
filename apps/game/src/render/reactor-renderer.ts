@@ -155,6 +155,7 @@ export class ReactorRenderer {
   private readonly enemyHitMemory = new Map<number, number>();
   private readonly enemyHitFlashes = new Map<number, number>();
   private readonly powerupMeshes = new Map<number, THREE.Group>();
+  private exitLamps: THREE.Mesh[] = [];
   private readonly powerupPictograms = new Map<PowerUpType, THREE.CanvasTexture>();
   private readonly playerSuits = new Map<
     number,
@@ -335,7 +336,7 @@ export class ReactorRenderer {
 
   private createMaterials(): RenderMaterials {
     const floorTexture = createFloorTexture();
-    floorTexture.repeat.set(this.map.layout[0]?.length ?? 1, this.map.layout.length);
+    floorTexture.repeat.set((this.map.layout[0]?.length ?? 1) / 2, this.map.layout.length / 2);
     const ceilingTexture = createCeilingTexture();
     ceilingTexture.repeat.set(this.map.layout[0]?.length ?? 1, this.map.layout.length);
     const hardTexture = createHardWallTexture();
@@ -527,6 +528,15 @@ export class ReactorRenderer {
       ChargeBody: this.materials.bomb,
       ChargeFrame: this.materials.cargoFrame,
       ChargeGlow: this.materials.bombGlow,
+      PowerupCasing: this.materials.cargoFrame,
+      PowerupTrim: this.materials.cargoHazard,
+      PowerupCoreBomb: this.materials.powerupBomb,
+      PowerupCoreFlame: this.materials.powerupFlame,
+      PowerupCoreSpeed: this.materials.powerupSpeed,
+      PowerupCoreKick: this.materials.powerupKick,
+      ExitFrame: this.materials.cargoFrame,
+      ExitLid: this.materials.cargo,
+      ExitHazard: this.materials.cargoHazard,
     });
     group.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
@@ -628,30 +638,56 @@ export class ReactorRenderer {
   }
 
   private createStaticBlocks(): void {
-    const hardGeometry = new THREE.BoxGeometry(TILE_SIZE_METERS, 3, TILE_SIZE_METERS);
-    const hardCenters: { x: number; z: number }[] = [];
+    const hardCenters: { x: number; z: number; tileX: number; tileY: number }[] = [];
 
     this.map.layout.forEach((row, y) => {
       [...row].forEach((char, x) => {
-        if (char === "#") hardCenters.push(centerOfTile({ x, y }));
+        if (char === "#") hardCenters.push({ ...centerOfTile({ x, y }), tileX: x, tileY: y });
       });
     });
 
-    if (hardCenters.length > 0) {
-      const blocks = new THREE.InstancedMesh(hardGeometry, this.materials.hard, hardCenters.length);
-      const transform = new THREE.Matrix4();
-      hardCenters.forEach((center, index) => {
-        transform.makeTranslation(center.x, 1.5, center.z);
-        blocks.setMatrixAt(index, transform);
+    if (hardCenters.length === 0) return;
+
+    if (this.propFactory) {
+      const variants = this.propFactory.wallModuleGeometries();
+      const buckets: { x: number; z: number }[][] = variants.map(() => []);
+      for (const center of hardCenters) {
+        const variant = (center.tileX * 5 + center.tileY * 9) % variants.length;
+        buckets[variant]?.push(center);
+      }
+      variants.forEach((geometry, variantIndex) => {
+        const centers = buckets[variantIndex] ?? [];
+        if (centers.length === 0) {
+          geometry.dispose();
+          return;
+        }
+        const blocks = new THREE.InstancedMesh(geometry, this.materials.hard, centers.length);
+        const transform = new THREE.Matrix4();
+        centers.forEach((center, index) => {
+          transform.makeTranslation(center.x, 0, center.z);
+          blocks.setMatrixAt(index, transform);
+        });
+        blocks.instanceMatrix.needsUpdate = true;
+        blocks.computeBoundingSphere();
+        blocks.castShadow = true;
+        blocks.receiveShadow = true;
+        this.scene.add(blocks);
       });
-      blocks.instanceMatrix.needsUpdate = true;
-      blocks.computeBoundingSphere();
-      blocks.castShadow = true;
-      blocks.receiveShadow = true;
-      this.scene.add(blocks);
-    } else {
-      hardGeometry.dispose();
+      return;
     }
+
+    const hardGeometry = new THREE.BoxGeometry(TILE_SIZE_METERS, 3, TILE_SIZE_METERS);
+    const blocks = new THREE.InstancedMesh(hardGeometry, this.materials.hard, hardCenters.length);
+    const transform = new THREE.Matrix4();
+    hardCenters.forEach((center, index) => {
+      transform.makeTranslation(center.x, 1.5, center.z);
+      blocks.setMatrixAt(index, transform);
+    });
+    blocks.instanceMatrix.needsUpdate = true;
+    blocks.computeBoundingSphere();
+    blocks.castShadow = true;
+    blocks.receiveShadow = true;
+    this.scene.add(blocks);
   }
 
   private createReactorDressing(): void {
@@ -682,18 +718,32 @@ export class ReactorRenderer {
     if (!this.map.exitTile) return;
     const center = centerOfTile(this.map.exitTile);
     const group = new THREE.Group();
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.72, 0.09, 10, 28),
-      this.materials.exitLocked,
-    );
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.1;
-    const hatch = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.58, 0.58, 0.08, 24),
-      this.materials.exitLocked,
-    );
-    hatch.position.y = 0.06;
-    group.add(ring, hatch);
+    if (this.propFactory) {
+      const hatchProp = this.prepareGeneratedProp(this.propFactory.createExitHatch());
+      hatchProp.position.set(0, 0, 0);
+      const lamps: THREE.Mesh[] = [];
+      hatchProp.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return;
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        if (materials.some((material) => material.name === "ExitLamp")) lamps.push(object);
+      });
+      for (const lamp of lamps) lamp.material = this.materials.exitLocked;
+      this.exitLamps = lamps;
+      group.add(hatchProp);
+    } else {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.72, 0.09, 10, 28),
+        this.materials.exitLocked,
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.1;
+      const hatch = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.58, 0.58, 0.08, 24),
+        this.materials.exitLocked,
+      );
+      hatch.position.y = 0.06;
+      group.add(ring, hatch);
+    }
     group.position.set(center.x, 0, center.z);
     group.visible = false;
     this.exitGroup = group;
@@ -1035,10 +1085,16 @@ export class ReactorRenderer {
       if (powerup.revealed === false) continue;
       let group = this.powerupMeshes.get(powerup.id);
       if (!group) {
-        const crystal = new THREE.Mesh(
-          new THREE.OctahedronGeometry(0.28, 0),
-          powerupMaterials[powerup.type],
-        );
+        let crystal: THREE.Object3D;
+        if (this.propFactory) {
+          crystal = this.prepareGeneratedProp(this.propFactory.createPowerupProp(powerup.type));
+          crystal.position.set(0, -0.3, 0);
+        } else {
+          crystal = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.28, 0),
+            powerupMaterials[powerup.type],
+          );
+        }
         crystal.name = "crystal";
         let pictogram = this.powerupPictograms.get(powerup.type);
         if (!pictogram) {
@@ -1071,8 +1127,12 @@ export class ReactorRenderer {
     }
     this.exitGroup.visible = exit?.revealed === true;
     const material = exit?.unlocked === true ? this.materials.exitOpen : this.materials.exitLocked;
-    for (const child of this.exitGroup.children) {
-      if (child instanceof THREE.Mesh) child.material = material;
+    if (this.exitLamps.length > 0) {
+      for (const lamp of this.exitLamps) lamp.material = material;
+    } else {
+      for (const child of this.exitGroup.children) {
+        if (child instanceof THREE.Mesh) child.material = material;
+      }
     }
   }
 }

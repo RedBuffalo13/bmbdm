@@ -161,8 +161,15 @@ function grimeLines(
   }
 }
 
-export function createFloorTexture(): CanvasTexture {
-  return makeTexture(512, 0x5101, (context, size, random) => {
+function createFloorTileCanvas(): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("2d context unavailable");
+  const random = seededRandom(0x5101);
+  const size = 512;
+  {
     fillNoisyBase(context, size, [31, 36, 38], 7, random);
     stains(context, size, random, 18, ["rgba(5,7,8,0.34)", "rgba(20,23,22,0.18)"], size * 0.26);
     stains(context, size, random, 8, ["rgba(103,59,31,0.2)", "rgba(45,28,18,0.12)"], size * 0.16);
@@ -215,7 +222,35 @@ export function createFloorTexture(): CanvasTexture {
     shade.addColorStop(1, "rgba(0,0,0,0.26)");
     context.fillStyle = shade;
     context.fillRect(0, 0, size, size);
-  });
+  }
+  return canvas;
+}
+
+export function createFloorTexture(): CanvasTexture {
+  const tile = createFloorTileCanvas();
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 1024;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("2d context unavailable");
+  for (const [quadrantX, quadrantY, quarterTurns] of [
+    [0, 0, 0],
+    [1, 0, 1],
+    [1, 1, 2],
+    [0, 1, 3],
+  ] as const) {
+    context.save();
+    context.translate(quadrantX * 512 + 256, quadrantY * 512 + 256);
+    context.rotate((quarterTurns * Math.PI) / 2);
+    context.drawImage(tile, -256, -256);
+    context.restore();
+  }
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+  texture.wrapS = RepeatWrapping;
+  texture.wrapT = RepeatWrapping;
+  texture.anisotropy = 8;
+  return texture;
 }
 
 export function createCeilingTexture(): CanvasTexture {

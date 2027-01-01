@@ -108,9 +108,9 @@ try {
       film_transparent: true,
       attach: "none",
       view: {
-        location: [5, 13, 5.8],
-        target: [5, 0, 0.55],
-        lens: 38,
+        location: [5, 14.5, 7.2],
+        target: [5, 1.55, 0.5],
+        lens: 42,
       },
     }),
   ], { quiet: true });

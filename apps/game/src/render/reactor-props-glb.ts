@@ -1,8 +1,15 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 const CARGO_ROOTS = ["CargoCrateA", "CargoCrateB"] as const;
 const ORGANIC_ROOTS = ["OrganicBlockA", "OrganicBlockB"] as const;
+const POWERUP_ROOTS = {
+  "bomb-capacity": "PowerupBomb",
+  "blast-range": "PowerupFlame",
+  speed: "PowerupSpeed",
+  "bomb-kick": "PowerupKick",
+} as const;
 const REQUIRED_MATERIALS = [
   "CargoPaint",
   "CargoFrame",
@@ -13,10 +20,15 @@ const REQUIRED_MATERIALS = [
   "ChargeGlow",
 ] as const;
 
+export type PowerupPropType = keyof typeof POWERUP_ROOTS;
+
 export interface ReactorPropFactory {
   createCargoBlock(variant: number): THREE.Group;
   createOrganicBlock(variant: number): THREE.Group;
   createPlasmaCharge(): THREE.Group;
+  createPowerupProp(type: PowerupPropType): THREE.Group;
+  createExitHatch(): THREE.Group;
+  wallModuleGeometries(): THREE.BufferGeometry[];
 }
 
 export type ReactorPropMaterialOverrides = Record<string, THREE.Material>;
@@ -70,11 +82,43 @@ export function applyReactorPropMaterials(
   });
 }
 
+function extractBakedGeometry(template: THREE.Object3D): THREE.BufferGeometry {
+  const detached = template.clone(true);
+  detached.position.set(0, 0, 0);
+  detached.rotation.set(0, 0, 0);
+  detached.scale.set(1, 1, 1);
+  detached.updateMatrixWorld(true);
+  const geometries: THREE.BufferGeometry[] = [];
+  detached.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const geometry = object.geometry.clone().applyMatrix4(object.matrixWorld);
+    geometries.push(geometry);
+  });
+  if (geometries.length === 0) throw new Error(`reactor prop template ${template.name} has no mesh geometry`);
+  if (geometries.length === 1) return geometries[0] as THREE.BufferGeometry;
+  const merged = mergeGeometries(geometries);
+  for (const geometry of geometries) {
+    if (geometry !== merged) geometry.dispose();
+  }
+  return merged;
+}
+
 export async function loadReactorPropFactory(url = "/reactor-props.glb"): Promise<ReactorPropFactory> {
   const gltf = await new GLTFLoader().loadAsync(url);
   const cargoTemplates = CARGO_ROOTS.map((name) => requiredObject(gltf.scene, name));
   const organicTemplates = ORGANIC_ROOTS.map((name) => requiredObject(gltf.scene, name));
   const plasmaCharge = requiredObject(gltf.scene, "PlasmaCharge");
+  const powerupTemplates = new Map<PowerupPropType, THREE.Object3D>(
+    (Object.keys(POWERUP_ROOTS) as PowerupPropType[]).map((type) => [
+      type,
+      requiredObject(gltf.scene, POWERUP_ROOTS[type]),
+    ]),
+  );
+  const exitHatch = requiredObject(gltf.scene, "ExitHatch");
+  const wallModuleTemplates = [
+    requiredObject(gltf.scene, "WallModuleA"),
+    requiredObject(gltf.scene, "WallModuleB"),
+  ];
   for (const name of REQUIRED_MATERIALS) {
     if (!hasMaterial(gltf.scene, name)) throw new Error(`reactor prop asset is missing ${name} material`);
   }
@@ -88,6 +132,17 @@ export async function loadReactorPropFactory(url = "/reactor-props.glb"): Promis
     },
     createPlasmaCharge() {
       return instantiate(plasmaCharge);
+    },
+    createPowerupProp(type) {
+      const template = powerupTemplates.get(type);
+      if (!template) throw new Error(`reactor prop asset is missing powerup template for ${type}`);
+      return instantiate(template);
+    },
+    createExitHatch() {
+      return instantiate(exitHatch);
+    },
+    wallModuleGeometries() {
+      return wallModuleTemplates.map((template) => extractBakedGeometry(template));
     },
   };
 }
