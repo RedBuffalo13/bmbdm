@@ -15,17 +15,21 @@ import {
 } from "@bmbdm/net-protocol";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { ChatService } from "./chat-service.js";
+import { ConnectionGate } from "./connection-gate.js";
 import { RoomManager, safeName, type Admission, type RoomHandle } from "./room-manager.js";
 import { serveStaticFile } from "./static-files.js";
 
 const DEFAULT_PORT = 2567;
 const DEFAULT_MAX_ROOMS = 12;
 const MAX_MESSAGES_PER_SECOND = 120;
+const CONNECTION_WINDOW_MS = 60_000;
 
 const host = process.env.HOST ?? "127.0.0.1";
 const port = Number.parseInt(process.env.PORT ?? String(DEFAULT_PORT), 10);
 const maxRooms = Number.parseInt(process.env.MAX_ROOMS ?? String(DEFAULT_MAX_ROOMS), 10);
 const staticRoot = process.env.STATIC_ROOT ? path.resolve(process.env.STATIC_ROOT) : null;
+const maxConnectionsPerIpPerMinute = Number.parseInt(process.env.MAX_CONNECTIONS_PER_IP_PER_MINUTE ?? "12", 10);
+const helloTimeoutMs = Number.parseInt(process.env.HELLO_TIMEOUT_MS ?? "10000", 10);
 if (!Number.isInteger(port) || port <= 0 || port > 65535) {
   throw new Error(`invalid PORT ${process.env.PORT ?? ""}`);
 }
@@ -68,6 +72,8 @@ const wss = new WebSocketServer({
   perMessageDeflate: true,
 });
 
+const connectionGate = new ConnectionGate(maxConnectionsPerIpPerMinute, CONNECTION_WINDOW_MS);
+
 httpServer.on("upgrade", (request, socket, head) => {
   let pathname: string;
   try {
@@ -77,6 +83,12 @@ httpServer.on("upgrade", (request, socket, head) => {
     return;
   }
   if (pathname === "/ws") {
+    const ip = request.socket.remoteAddress ?? "unknown";
+    if (!connectionGate.admit(ip)) {
+      console.log(`[rate-limit] connection refused ip=${ip} (${maxConnectionsPerIpPerMinute}/min)`);
+      socket.destroy();
+      return;
+    }
     wss.handleUpgrade(request, socket, head, (upgraded) => {
       wss.emit("connection", upgraded, request);
     });
@@ -192,12 +204,20 @@ function refreshQueuePositions(): void {
 
 const connectionStates = new Map<WebSocket, ConnectionState>();
 
-wss.on("connection", (socket) => {
+wss.on("connection", (socket, request) => {
   aliveSockets.add(socket);
   socket.on("pong", () => aliveSockets.add(socket));
   let state: ConnectionState = null;
   connectionStates.set(socket, null);
+  const remoteIp = request.socket.remoteAddress ?? "unknown";
+  const helloTimer = setTimeout(() => {
+    if (state === null) {
+      console.log(`[rate-limit] hello timeout ip=${remoteIp}`);
+      socket.close(1008, "hello-timeout");
+    }
+  }, helloTimeoutMs);
   const setState = (next: ConnectionState): void => {
+    if (next !== null) clearTimeout(helloTimer);
     state = next;
     connectionStates.set(socket, next);
   };
@@ -314,6 +334,7 @@ wss.on("connection", (socket) => {
   });
 
   socket.on("close", () => {
+    clearTimeout(helloTimer);
     connectionStates.delete(socket);
     if (state === null) return;
     if (state.kind === "queued") {
