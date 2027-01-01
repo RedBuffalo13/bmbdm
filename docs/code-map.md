@@ -1,6 +1,6 @@
 # Code map
 
-**Status:** live map v4.0 · 2026-12-30
+**Status:** live map v5.0 · 2027-01-01
 **Scope:** current browser-first FPS horror Bomberman workspace, including solo mode, authoritative multiplayer DeathMatch, keyboard/gamepad/touch input with sprint, randomized map population and symmetric arena layouts, monster attack mechanics, scripted public deployment and the Baku player-suit/reactor-props/reactor-creatures pipelines
 
 ## Root workspace
@@ -22,7 +22,7 @@
 | Path | Purpose | Depends on |
 |---|---|---|
 | `apps/game/src/main.ts` | browser entry point | `createGameApp` |
-| `apps/game/src/app/create-game-app.ts` | menu and mode dispatcher for solo/DeathMatch | net-protocol constants, solo/DeathMatch modes |
+| `apps/game/src/app/create-game-app.ts` | menu and mode dispatcher for solo/DeathMatch; modes load via dynamic import with post-paint prefetch (initial bundle 25kB vs 743kB monolith) | net-protocol constants, solo/DeathMatch modes (lazy) |
 | `apps/game/src/app/solo-mode.ts` | local fixed-step solo simulation loop plus reactor-prop preload/fallback handoff | game-core, maps, input, renderer, HUD, audio |
 | `apps/game/src/app/deathmatch-mode.ts` | multiplayer connection, input cadence, prediction/interpolation, rendering and HUD loop plus suit/reactor-prop preload/fallback handoff | net client, maps, renderer, HUD, audio |
 | `apps/game/src/input/input-source.ts` | `InputSource`/`InputFrame`/`InputKind` abstraction and shared movement rotation | none |
@@ -33,7 +33,7 @@
 | `apps/game/src/net/deathmatch-socket.ts` | browser WebSocket protocol client | net-protocol, DOM WebSocket |
 | `apps/game/src/net/snapshot-interpolator.ts` | interpolation of remote players/monsters between authoritative snapshots | net-protocol state types |
 | `apps/game/src/net/local-motion-predictor.ts` | presentation-only local movement prediction/reconciliation smoothing | game-core grid movement/collision helpers |
-| `apps/game/src/render/reactor-renderer.ts` | Three.js reactor scene, first-person camera, instanced hard blocks, owned fallback geometry, bomb/blast/enemy/powerup/exit presentation, slime-trail/slime-bomb/slime-explosion fluorescent presentation, reactor-prop/creature, phase-aware player-suit synchronization and local first-person visual suit offset | Three.js, game-core grid helpers, procedural textures |
+| `apps/game/src/render/reactor-renderer.ts` | Three.js reactor scene, first-person camera, instanced hard blocks, wall rib/panel module overlay, owned fallback geometry, bomb/blast/enemy/powerup (GLB props with fallback)/exit-hatch (GLB with state lamps) presentation, slime-trail/slime-bomb/slime-explosion fluorescent presentation, reactor-prop/creature, phase-aware player-suit synchronization and local first-person visual suit offset | Three.js, game-core grid helpers, procedural textures |
 | `apps/game/src/render/player-suit-model.ts` | jointed procedural fallback player-suit builder and shared procedural locomotion/idle animation contract | Three.js |
 | `apps/game/src/render/player-suit-glb.ts` | skinned GLB suit loader, bone/material validation, SkeletonUtils instantiation, shared immutable geometry, per-instance materials/skeleton unification and per-slot recoloring | Three.js GLTFLoader |
 | `apps/game/src/render/reactor-props-glb.ts` | GLB reactor-prop loader/factory, contract validation, shared-template geometry ownership and material overrides | Three.js GLTFLoader |
@@ -44,15 +44,18 @@
 | `apps/game/src/ui/deathmatch-hud.ts` | DeathMatch stats, scoreboard, timer, connection, respawn and result HUD | net-protocol state |
 | `apps/game/src/world/transform.ts` | tile-to-world scale and eye height constants | none |
 | `apps/game/src/styles.css` | fullscreen canvas, menu and horror HUD styling | none |
+| `apps/game/props-visual-test.html` | visual verification harness driving the real ReactorRenderer with a hand-built state, URL-parameterized | dev-only page, not linked |
 | `apps/game/vite.config.ts` | Vite aliases, curated `assets/generated/runtime` public directory and watcher exclusion for replaceable runtime GLBs | Vite |
 
 ## Authoritative server — `apps/server`
 
 | Path | Purpose | Depends on |
 |---|---|---|
-| `apps/server/src/index.ts` | HTTP health endpoint, optional static client serving, WebSocket entry path, validation/rate limits, permessage-deflate negotiation, fixed loop and broadcast | ws, game-core, maps, net-protocol, static-files |
+| `apps/server/src/index.ts` | HTTP health endpoint, optional static client serving, WebSocket entry path, per-IP connection admission + hello-timeout, validation/rate limits, permessage-deflate negotiation, fixed loop and broadcast | ws, game-core, maps, net-protocol, static-files, connection-gate |
 | `apps/server/src/static-files.ts` | bounded static-file path resolution, MIME mapping, precompressed gzip selection, ETag/304 revalidation and traversal rejection | Node HTTP/fs/path |
 | `apps/server/src/deathmatch-room.ts` | room membership, input sequencing/timeout, authoritative simulation adapter, snapshots and round reset | game-core, maps, net-protocol |
+| `apps/server/src/connection-gate.ts` | per-IP sliding-window connection admission gate with injectable clock | none |
+| `apps/server/test/connection-gate.test.ts` | window limit, per-IP independence, window slide and stale-IP eviction tests | Vitest |
 | `apps/server/test/deathmatch-room.test.ts` | join/leave, input validation, bomb one-shot, snapshot and reset regression tests | Vitest |
 | `apps/server/test/static-files.test.ts` | static path, gzip, ETag/304, missing-file and traversal regression tests | Vitest, Node HTTP/zlib |
 

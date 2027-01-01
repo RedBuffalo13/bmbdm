@@ -489,3 +489,25 @@ Closed successfully. Production on protocol v5. Final verification: build/lint/t
 ### Next starting point
 
 Megaplan phases M4–M7 remain: content assets (exit hatch, wall/rib, powerup props), creature animation (gated on FPS baseline — collect real perf-report data first), rate-limit + bundle size, and the 3–4 player playtest package with balance iteration. The playtest is the critical proof gate: round-ready flow, body blocking under latency, and death readability have only unit-level evidence. Two process lessons recorded in the context cache: Python text-mode writes CRLF-pollute this LF repo; `pnpm deploy` does not build — always build first.
+
+## ses11 — 2027-01-01
+
+### Scope
+
+Megaplan M4 (content assets: powerup props, exit hatch, wall rib modules, floor detail), M6.1 (connection-level rate limiting + hello-timeout), M6.2 (bundle code-splitting), deploy + live verification, M7.1 playtest checklist.
+
+### Result
+
+Closed successfully. Three commits (0b623cc, 740436a, 5e22174), CI green, production deployed and live-verified: rate limiter refused exactly the 13th+ connections in a live probe with matching journald lines; initial bundle 743kB -> 25kB with prefetch-verified lazy mode entry. Backup /opt/bmbdm-prev-20270102-010427.
+
+### Main session files
+
+- `docs/WorkSession/ses11/ses11_overview.md`
+- `docs/WorkSession/ses11/ses11_changes_list.md`
+- `docs/WorkSession/ses11/ses11_problems_and_solutions.md`
+- `docs/WorkSession/ses11/ses11_report.md`
+- `docs/playtest-checklist-m7.md`
+
+### Next starting point
+
+M7 playtest (checklist ready, user organizes 2-4 players) — it double-duties as FPS baseline source via automatic perf-reports; M5 creature animation stays gated until that data exists. FPS automation is impossible on this machine (rAF throttled in all harnesses, control-measured); load facts known: ~300-400 draw calls, ~500-560k tris solo.
