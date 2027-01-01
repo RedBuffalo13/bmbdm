@@ -17,7 +17,7 @@ const ENEMY_TYPES = new Set(["shambler", "crawler", "broodmass"]);
 const BOMB_KINDS = new Set(["plasma", "slime"]);
 const POWERUP_TYPES = new Set(["bomb-capacity", "blast-range", "speed"]);
 const SOFT_BLOCK_KINDS = new Set(["cargo", "organic"]);
-const DEATHMATCH_STATUSES = new Set(["running", "finished"]);
+const DEATHMATCH_STATUSES = new Set(["running", "finished", "waiting-ready"]);
 const MAX_ARRAY_ITEMS = 256;
 const MAX_EXPLOSION_TILES = 1024;
 
@@ -129,6 +129,7 @@ function playerSnapshot(value: unknown): value is DeathmatchSnapshotState["playe
     value.slot < 4 &&
     vec2(value.position) &&
     booleanValue(value.alive) &&
+    booleanValue(value.connected) &&
     nonNegativeInteger(value.respawnTicksRemaining) &&
     nonNegativeInteger(value.spawnProtectionTicks) &&
     nonNegativeInteger(value.bombCapacity) &&
@@ -150,7 +151,17 @@ function bombSnapshot(value: unknown): value is DeathmatchSnapshotState["bombs"]
     nonNegativeInteger(value.remainingTicks) &&
     nonNegativeInteger(value.range) &&
     integerArray(value.passThroughSlots, 4) &&
-    oneOf(value.kind, BOMB_KINDS)
+    oneOf(value.kind, BOMB_KINDS) &&
+    (value.sliding === null || slidingState(value.sliding))
+  );
+}
+
+function slidingState(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    finiteNumber(value.dx) &&
+    finiteNumber(value.dy) &&
+    finiteNumber(value.progress)
   );
 }
 
@@ -204,6 +215,7 @@ function snapshotState(value: unknown): value is DeathmatchSnapshotState {
     nonNegativeInteger(value.tick) &&
     oneOf(value.status, DEATHMATCH_STATUSES) &&
     nonNegativeInteger(value.timeRemainingTicks) &&
+    integerArray(value.readySlots, 4) &&
     Array.isArray(value.players) &&
     value.players.length <= 4 &&
     value.players.every(playerSnapshot) &&
@@ -327,13 +339,22 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     if (!safeInteger(value.protocolVersion) || typeof value.name !== "string") return null;
     if (value.room !== undefined && typeof value.room !== "string") return null;
     if (typeof value.room === "string" && value.room.length > MAX_ROOM_CODE_LENGTH + 8) return null;
+    if (value.reconnectToken !== undefined && typeof value.reconnectToken !== "string") return null;
+    if (typeof value.reconnectToken === "string" && value.reconnectToken.length > 128) return null;
     const hello: ClientMessage = {
       type: "hello",
       protocolVersion: value.protocolVersion,
       name: value.name,
     };
     if (typeof value.room === "string" && value.room.length > 0) hello.room = value.room;
+    if (typeof value.reconnectToken === "string" && value.reconnectToken.length > 0) {
+      hello.reconnectToken = value.reconnectToken;
+    }
     return hello;
+  }
+
+  if (value.type === "ready") {
+    return { type: "ready" };
   }
 
   if (value.type === "input") {
@@ -364,6 +385,37 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     return { type: "ping", clientTime: value.clientTime };
   }
 
+  if (value.type === "perf-report") {
+    const report = value.report;
+    if (!isRecord(report)) return null;
+    if (
+      !finiteNumber(report.fpsAvg) ||
+      !finiteNumber(report.fpsLow1) ||
+      !finiteNumber(report.frameMsAvg) ||
+      !safeInteger(report.frames) ||
+      !safeInteger(report.drawCalls) ||
+      !safeInteger(report.triangles) ||
+      !(report.heapMb === null || finiteNumber(report.heapMb)) ||
+      typeof report.userAgent !== "string" ||
+      report.userAgent.length > 512
+    ) {
+      return null;
+    }
+    return {
+      type: "perf-report",
+      report: {
+        fpsAvg: report.fpsAvg,
+        fpsLow1: report.fpsLow1,
+        frameMsAvg: report.frameMsAvg,
+        frames: report.frames,
+        drawCalls: report.drawCalls,
+        triangles: report.triangles,
+        heapMb: report.heapMb,
+        userAgent: report.userAgent,
+      },
+    };
+  }
+
   return null;
 }
 
@@ -388,7 +440,8 @@ export function parseServerMessage(raw: string): ServerMessage | null {
       !stringValue(value.mapVersion, 128) ||
       !rulesSnapshot(value.rules) ||
       !snapshotState(value.state) ||
-      !stringValue(value.room, MAX_ROOM_CODE_LENGTH + 8)
+      !stringValue(value.room, MAX_ROOM_CODE_LENGTH + 8) ||
+      !stringValue(value.reconnectToken, 128)
     ) {
       return null;
     }

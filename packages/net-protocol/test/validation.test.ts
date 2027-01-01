@@ -11,12 +11,14 @@ function validSnapshotState(): Record<string, unknown> {
   return {
     tick: 3,
     status: "running",
+    readySlots: [],
     timeRemainingTicks: 7200,
     players: [
       {
         slot: 0,
         position: { x: 1.5, y: 1.5 },
         alive: true,
+        connected: true,
         respawnTicksRemaining: 0,
         spawnProtectionTicks: 60,
         bombCapacity: 1,
@@ -38,6 +40,7 @@ function validSnapshotState(): Record<string, unknown> {
         range: 2,
         passThroughSlots: [0],
         kind: "plasma",
+        sliding: null,
       },
       {
         id: 2,
@@ -47,6 +50,7 @@ function validSnapshotState(): Record<string, unknown> {
         range: 2,
         passThroughSlots: [],
         kind: "slime",
+        sliding: null,
       },
     ],
     explosions: [

@@ -1,122 +1,126 @@
 # Development plan — FPS horror Bomberman
 
-**Status:** working development plan v0.8 · 2026-12-26
-**Scope:** current state and forward gates after the playable solo slice, networked DeathMatch slice, realistic reactor material/prop pass, detailed creatures, articulated player-suit pass and lightweight public test deployment
+**Status:** working development plan v1.0 · 2027-01-01
+**Scope:** current state and forward gates after the playable solo slice, networked DeathMatch slice,
+multi-room matchmaking/queue/chat architecture, hardened public deployment and the M0–M7 megaplan
+adopted on 2027-01-01.
 
 ## Current implementation status
 
 Complete or implemented in first-slice form:
 
 - safe project restart and verified portable Baku installation;
-- deterministic classic-rules solo core and 13×11 molten reactor service deck;
+- deterministic classic-rules solo core and 26×22 molten reactor service deck;
 - browser first-person controller, procedural reactor blockout, blast-lane projection, HUD and WebAudio;
-- deterministic 1–4 player DeathMatch core and symmetric 26×22 arena;
-- authoritative WebSocket server, versioned protocol, browser networking, interpolation and lightweight local movement prediction;
-- colored player-suit rendering with a reproducible 17-bone skinned Baku GLB, procedural locomotion, first-person visibility accommodation and a compatible procedural fallback integrated into DeathMatch;
-- upgraded procedural reactor materials/lighting plus Baku-generated cargo, organic-blockage and plasma-charge props integrated into solo and DeathMatch;
-- a systemd-managed public test deployment at `http://38.180.106.158/` serving static client files and `/ws` from one Node process, with gzip static assets and WebSocket permessage-deflate;
-- full build/lint/typecheck/test verification.
+- deterministic 1–4 player DeathMatch core and symmetric 26×22 arena with four-fold mirrored
+  soft-layout randomization;
+- authoritative WebSocket server, versioned protocol v4, browser networking, interpolation and
+  lightweight local movement prediction;
+- **multi-room architecture**: RoomManager with hybrid matchmaking (auto-fill + shareable coded
+  rooms isolated from auto-fill), MAX_ROOMS=6 capacity (24 players), FIFO waiting queue with live
+  position updates, per-room arena chat (chat protocol v2), lobby chat, server heartbeat;
+- monster attack mechanics: crawler poison slime trails, broodmass slime bombs and 3-hit durability;
+- colored player-suit rendering with a reproducible 17-bone skinned Baku GLB, procedural locomotion,
+  first-person visibility accommodation and a compatible procedural fallback;
+- upgraded procedural reactor materials/lighting plus Baku-generated cargo, organic-blockage and
+  plasma-charge props;
+- **hardened public deployment** at `http://38.180.106.158/`: SSH key-only auth, ufw default-deny,
+  dedicated nologin service user, canonical systemd unit in repo synced every deploy, operational
+  journald logging of room/join/leave/queue lifecycle, ed25519-keyed deploy pipeline;
+- merged single-process safety-hook topology (project harness);
+- public repository at GitHub RedBuffalo13/bmbdm with bilingual README;
+- full build/lint/typecheck/test verification — 147 tests.
 
 Not yet proven:
 
-- multiplayer feel under real user input and internet latency;
+- multiplayer feel under real user input and internet latency with 3–4 real players;
+- client frame rate under full load (4 players × detailed suits + monsters) — never measured;
 - DeathMatch arena balance, monster density and respawn pressure;
-- final horror-realism environment art and creature animation;
-- durable multiplayer stability over repeated internet play sessions; the fresh 2026-12-26 redeploy passed a stable short probe, but longer evidence is needed.
+- durable multiplayer stability over repeated internet play sessions;
+- creature animation (monsters currently slide without skeletal animation).
 
-## Phase 0 — Safe restart and tooling gate
+## Megaplan M0–M7 (adopted 2027-01-01)
 
-Complete. Baku is installed externally at `F:/Baku`, old implementation was removed after explicit confirmation, and harness/settings survived.
+Design decisions taken by user fiat, to be validated by playtest evidence:
 
-## Phase 1 — Rules-first playable core
+| Question | Decision |
+|---|---|
+| Bomb kicking | Classic powerup (4th powerup type) |
+| Body blocking | **Enabled** — players physically block each other (ruleset flag for rollback) |
+| Reconnect | Slot + round progress (frags/deaths preserved, base loadout on return) |
+| Domain/TLS | **Excluded** — game stays on IP deployment |
+| Creature animation | Included as late phase M5 |
+| Wrist schematic | **Rejected** — concept requires diegetic readability without a minimap |
+| Solo timeout fairness | Keep current classic pressure-spawn model |
 
-Complete. Solo rules are deterministic and regression-tested without Three.js/browser dependencies.
+### M0 — Documentation actualization (this document)
 
-## Phase 2 — First-person controller and blockout
+### M1 — Instrumentation and CI
 
-Complete. The user completed the first solo level successfully in browser.
+Client perf telemetry (FPS/1% low/draw calls/triangles behind `?debug`, F3 toggle, end-of-round
+`perf-report` to server), round-end statistics lines in journald, GitHub Actions CI.
+**Why first:** every later phase needs this evidence base; creature animation (M5) is forbidden
+from starting without an FPS baseline.
 
-## Phase 3 — Gameplay readability pass
+### M2 — Reconnect + round-ready flow (protocol v5)
 
-Initial implementation exists: bomb pulse, blast-lane floor projection, distinct materials, enemy audio cues, chain feedback, death/victory/restart and pointer-lock pause.
+Slot-holding reconnect with per-slot reconnect tokens (60s grace, frags/deaths preserved, base
+loadout on return) and a minimal ready flow replacing the automatic round reset.
+Files: `packages/net-protocol` (v5 contracts), server room-manager/deathmatch-room/index,
+client deathmatch-socket/deathmatch-mode.
 
-Remaining gate: tune exact readability through repeated playtests, then decide accessibility toggles for reduced flash/shake and brighter danger lanes.
+### M3 — Gameplay depth
 
-## Phase 4 — Molten reactor art direction blockout
+Bomb kicking as the 4th classic powerup type (sliding bombs, fuse keeps ticking, explosion from
+resting tile) and player-player body blocking (circle-circle separation pass, deterministic slot
+order, ruleset flag `playerBodyBlocking` default-on for playtest rollback).
+Files: game-core simulations, grid types/ruleset, maps powerup pools, renderer sub-tile sliding,
+audio. Shares protocol v5 with M2 (`BombSnapshot.sliding`).
 
-Initial implementation exists: procedural industrial/organic materials, ceilinged corridors, molten lighting, fog, flashlight, reactor ambience, Baku cargo/organic/plasma props and textured plasma blast treatment.
+### M4 — Content assets
 
-Remaining gate: extend validated generated assets to the exit and wall/rib modules without losing bomb readability, then improve creature motion within the same performance constraints.
+Exit hatch/airlock, wall/rib and floor detail modules, powerup props (4 types incl. bomb-kick) —
+through the existing Baku pipeline with regeneration QA gates.
 
-## Phase 5 — Baku asset-authoring pipeline
+### M5 — Creature animation (expensive late phase)
 
-Three asset slices exist:
+Rigging and clips for shambler/crawler/broodmass through Baku; `THREE.AnimationMixer`
+infrastructure from scratch; FPS regression budget ≤ 10% vs the M1 baseline.
 
-- `pnpm run assets:player-suit` regenerates the 17-bone skinned pressure-suit source `.blend`, runtime `.glb` and preview `.png`;
-- `pnpm run assets:reactor-props` regenerates source `.blend`, runtime `.glb` and preview `.png` for cargo crates, organic blockages and the plasma charge;
-- `pnpm run assets:reactor-creatures` regenerates source `.blend`, runtime `.glb` and preview `.png` for simple, slime and broodmass creatures;
-- export quality gates reject degenerate/non-manifold geometry;
-- runtime suit/prop/creature loaders validate object/material contracts and fall back to procedural visuals if GLBs cannot load;
-- generated GLBs are staged in `tmp/baku-authoring/` and copied into `assets/generated/runtime/` only after validation.
+### M6 — Infrastructure
 
-Next asset priorities:
+Connection-level rate limiting, bundle-size code splitting (initial 576kB minified target).
 
-1. controlled frame-time/draw-call benchmark before heavier visual complexity;
-2. maintenance exit hatch/airlock;
-3. hard-wall/rib modules and floor detail modules;
-4. powerup prop pass;
-5. creature animation/rigging after creature gameplay mechanics are decided.
+### M7 — Playtest package and balance iteration
 
-Gate: generated runtime assets load in browser, fit budgets and regenerate without manual edits.
+Playtest checklist for 3–4 real players tied to the former open questions; telemetry analysis;
+ruleset/balance iteration by evidence. **Validates or rolls back the body-blocking fiat.**
 
-## Phase 6 — Multiplayer DeathMatch hardening
+## Historical phases 0–8 (superseded baseline, completed or absorbed)
 
-First networked slice exists and the user completed a real two-player playtest successfully. Remaining work in priority order:
-
-1. broader 3–4 player playtesting and input feel under latency, including whether stored-input rollback/replay is needed;
-2. bomb placement/frags/respawn readability in first person;
-3. arena balance: soft-block density, powerup positions, monster count and spawn pressure;
-4. snapshot payload measurement and controlled frame-cost measurement;
-5. reconnect handling, round-ready flow and multiple-room lifecycle only after the single-room loop is fun;
-6. hosting provider/region/domain/TLS decision. The first public test host was redeployed after a full server reset; the new short measurement showed about 201 ms with 0/20 ICMP loss and stable snapshot delivery, but the earlier Session 6 path showed severe intermittent loss. Collect real play-session evidence before deciding whether a better host or route is still required.
-
-Gate: two or more real players can complete several rounds and understand why each death/frag happened. Connection drops caused by network infrastructure must be treated as infrastructure evidence, not as gameplay balance evidence.
-
-## Phase 7 — Horror-realism polish
-
-Only after solo and DeathMatch readability work:
-
-- controlled/baked lighting strategy;
-- volumetric haze/steam/sparks within budget;
-- plasma explosion shader/effect pooling;
-- heat distortion or reactor flicker where affordable;
-- spatial audio mix;
-- creature motion/behavior presentation;
-- character-suit material/animation polish;
-- camera impact feedback with comfort toggles.
-
-Gate: horror mood improves without reducing rule readability or interactive performance.
-
-## Phase 8 — Vertical-slice hardening
-
-- deterministic regression tests for core rules;
-- browser/server smoke tests;
-- performance measurement on target hardware;
-- asset-size audit;
-- input/remap/accessibility pass;
-- restart and round-flow polish;
-- closeout documentation and next-step decision.
+- Phase 0–2 (restart, rules core, first-person controller): complete.
+- Phase 3 (gameplay readability): initial implementation exists; tuning continues through M7
+  playtests rather than a separate gate.
+- Phase 4–5 (art direction, asset pipeline): three asset slices regenerable; remaining asset work
+  absorbed into M4; creature animation split out as M5.
+- Phase 6 (DeathMatch hardening): multi-room/matchmaking/queue/chat completed beyond original
+  scope in Session 9; remaining work redistributed into M1 (measurement), M2 (reconnect/round
+  flow), M7 (playtesting). Hosting decision closed: stays on the current IP host, no domain/TLS.
+- Phase 7 (horror-realism polish): still gated — starts only after M7 evidence confirms
+  readability, and budget-checked by M1 instrumentation.
+- Phase 8 (vertical-slice hardening): partially absorbed into M1.3 (CI) and M6; accessibility
+  pass remains open within M7+.
 
 ## Dependency/ordering rule
 
-Do not start final art generation before bomb danger and player silhouette readability are proven. If danger cannot be read in first person, more visual detail will make the game worse rather than better.
+Do not start final art generation before bomb danger and player silhouette readability are proven.
+If danger cannot be read in first person, more visual detail will make the game worse rather than
+better. M5 creature animation additionally requires the M1 FPS baseline first.
 
-## Open design decisions
+## Open design decisions (carried, evidence-gated)
 
-1. Whether Shift/speed modifier is needed after multiplayer movement playtesting.
-2. Whether the wrist/helmet schematic is needed after readability testing.
-3. Whether timeout pressure in solo is fair in first person.
-4. Whether enemies need richer presentation/AI after the visual pass.
-5. Whether to add stricter classic penalties for bombing a revealed exit and destroying revealed powerups.
-6. Whether player-player body blocking should remain excluded after DeathMatch playtesting.
-7. Whether lightweight prediction is sufficient for LAN/internet or full rollback/replay is required.
+1. Whether lightweight prediction is sufficient or full rollback/replay is required — answer
+   after M7 playtest latency evidence.
+2. Whether enemies need richer presentation/AI after the visual pass.
+3. Whether timeout pressure in solo feels fair — playtest question, model stays classic meanwhile.
+4. Accessibility toggles scope (reduced flash/shake, brighter danger lanes) — after M7.

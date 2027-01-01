@@ -12,6 +12,8 @@ import { createInputSource } from "../input/create-input-source.js";
 import type { InputFrame, InputKind } from "../input/input-source.js";
 import { DeathmatchSocket, type DeathmatchConnectionState } from "../net/deathmatch-socket.js";
 import { LocalMotionPredictor } from "../net/local-motion-predictor.js";
+import { PerfMonitor } from "./perf-monitor.js";
+import { PerfOverlay } from "./perf-overlay.js";
 import { SnapshotInterpolator } from "../net/snapshot-interpolator.js";
 import { loadPlayerSuitFactory } from "../render/player-suit-glb.js";
 import { createPlayerSuitModel } from "../render/player-suit-model.js";
@@ -109,10 +111,14 @@ function startDeathmatchMode(
   };
 
   const interpolator = new SnapshotInterpolator();
+  const perfMonitor = new PerfMonitor();
+  const debugMode = new URLSearchParams(window.location.search).get("debug") === "1";
+  const perfOverlay = new PerfOverlay(root, debugMode);
   exposeDebugHandle({
     input,
     state: () => interpolator.sample(performance.now()) ?? interpolator.latest(),
     localSlot: () => localSlot,
+    perf: () => perfMonitor.report(renderer.renderStats().drawCalls, renderer.renderStats().triangles),
   });
   let predictor: LocalMotionPredictor | null = null;
   let localSlot: number | null = null;
@@ -174,6 +180,14 @@ function startDeathmatchMode(
   }, options.roomCode);
   socket.connect();
 
+  window.addEventListener("keydown", (event) => {
+    if (event.code !== "Enter" && event.code !== "NumpadEnter") return;
+    const latest = interpolator.latest();
+    if (latest?.status === "waiting-ready" && connectionState === "connected") {
+      socket.sendReady();
+    }
+  });
+
   const pingInterval = window.setInterval(() => {
     socket.sendPing(performance.now());
   }, 2000);
@@ -185,6 +199,8 @@ function startDeathmatchMode(
   const fixedDt = 1 / DEATHMATCH_RULESET.tickRate;
   let accumulator = 0;
   let previousTime = performance.now();
+  let wasRunning = false;
+  let overlayFrameSkip = 0;
 
   function localVisualPosition(state: DeathmatchSnapshotState): Vec2 {
     const predicted = predictor?.position();
@@ -210,6 +226,7 @@ function startDeathmatchMode(
 
   function frame(now: number): void {
     const elapsed = Math.min(0.1, (now - previousTime) / 1000);
+    perfMonitor.recordFrame(now - previousTime);
     previousTime = now;
     input.update?.(elapsed);
     const engaged = input.engaged;
@@ -258,6 +275,19 @@ function startDeathmatchMode(
       pointerLocked: engaged,
       pingMs,
     });
+
+    const running = sampled?.status === "running";
+    if (wasRunning && !running && connectionState === "connected") {
+      const stats = renderer.renderStats();
+      socket.sendPerfReport(perfMonitor.report(stats.drawCalls, stats.triangles));
+    }
+    wasRunning = running;
+
+    overlayFrameSkip = (overlayFrameSkip + 1) % 10;
+    if (overlayFrameSkip === 0) {
+      const stats = renderer.renderStats();
+      perfOverlay.update(perfMonitor.stats(), stats.drawCalls, stats.triangles);
+    }
     requestAnimationFrame(frame);
   }
 

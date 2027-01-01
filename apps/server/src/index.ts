@@ -109,12 +109,13 @@ function rawText(data: RawData): string {
   return Buffer.from(data).toString("utf8");
 }
 
-function buildWelcome(slot: number, handle: RoomHandle): ServerMessage {
+function buildWelcome(slot: number, handle: RoomHandle, reconnectToken: string): ServerMessage {
   return {
     type: "welcome",
     protocolVersion: NET_PROTOCOL_VERSION,
     playerSlot: slot,
     room: handle.code,
+    reconnectToken,
     roster: handle.room.roster(),
     mapId: REACTOR_DEATHMATCH_ARENA_V0.id,
     mapVersion: REACTOR_DEATHMATCH_ARENA_V0.version,
@@ -176,7 +177,7 @@ function admitPlayers(admissions: Admission[]): void {
       name: admission.entry.name,
     });
     attachToRoom(socket, admission.handle.code);
-    send(socket, buildWelcome(admission.player.slot, admission.handle));
+    send(socket, buildWelcome(admission.player.slot, admission.handle, admission.handle.room.playerToken(admission.player.slot) ?? ""));
     broadcastToRoom(admission.handle.code, { type: "player-joined", player: admission.player }, socket);
   }
   refreshQueuePositions();
@@ -235,6 +236,19 @@ wss.on("connection", (socket) => {
         rejectAndClose("protocol-version-mismatch");
         return;
       }
+      if (message.reconnectToken) {
+        const found = manager.findReconnectSlot(message.reconnectToken);
+        if (found) {
+          const token = found.handle.room.reconnect(found.slot);
+          if (token) {
+            attachToRoom(socket, found.handle.code);
+            setState({ kind: "in-room", slot: found.slot, roomCode: found.handle.code, name: message.name });
+            console.log(`[rejoin] ${safeName(message.name)} -> ${found.handle.code} slot=${found.slot}`);
+            send(socket, buildWelcome(found.slot, found.handle, token));
+            return;
+          }
+        }
+      }
       const outcome = manager.tryJoin(message.name, message.room);
       if (outcome.outcome === "invalid-code") {
         rejectAndClose("invalid-room-code");
@@ -249,7 +263,7 @@ wss.on("connection", (socket) => {
       attachToRoom(socket, outcome.handle.code);
       setState({ kind: "in-room", slot: outcome.player.slot, roomCode: outcome.handle.code, name: message.name });
       console.log(`[join] ${safeName(message.name)} -> ${outcome.handle.code} (${outcome.handle.room.playerCount()}/${MAX_ROOM_PLAYERS}) rooms=${manager.roomCount()}/${maxRooms} players=${manager.playerCount()}`);
-      send(socket, buildWelcome(outcome.player.slot, outcome.handle));
+      send(socket, buildWelcome(outcome.player.slot, outcome.handle, outcome.handle.room.playerToken(outcome.player.slot) ?? ""));
       broadcastToRoom(outcome.handle.code, { type: "player-joined", player: outcome.player }, socket);
       return;
     }
@@ -279,8 +293,23 @@ wss.on("connection", (socket) => {
       return;
     }
 
+    if (message.type === "ready") {
+      handle.room.markReady(state.slot);
+      return;
+    }
+
     if (message.type === "ping") {
       send(socket, { type: "pong", clientTime: message.clientTime, serverTime: Date.now() });
+      return;
+    }
+
+    if (message.type === "perf-report") {
+      const r = message.report;
+      console.log(
+        `[perf] ${safeName(state.name)} <- ${state.roomCode} fps=${r.fpsAvg.toFixed(1)} low1%=${r.fpsLow1.toFixed(1)} ` +
+        `frame=${r.frameMsAvg.toFixed(1)}ms dc=${r.drawCalls} tris=${r.triangles} heap=${r.heapMb === null ? "n/a" : r.heapMb.toFixed(0) + "MB"} ` +
+        `frames=${r.frames} ua=${r.userAgent.slice(0, 120)}`,
+      );
     }
   });
 
@@ -297,11 +326,10 @@ wss.on("connection", (socket) => {
     const { slot, roomCode, name } = state;
     setState(null);
     detachFromRoom(socket, roomCode);
-    const admissions = manager.leave(roomCode, slot);
-    const remaining = manager.room(roomCode)?.room.playerCount() ?? 0;
-    console.log(`[leave] ${safeName(name)} <- ${roomCode} (${remaining} left) players=${manager.playerCount()}`);
-    broadcastToRoom(roomCode, { type: "player-left", slot });
-    admitPlayers(admissions);
+    const handle = manager.room(roomCode);
+    if (handle?.room.markDisconnected(slot)) {
+      console.log(`[disconnect] ${safeName(name)} <- ${roomCode} slot=${slot} held for reconnect`);
+    }
   });
 });
 
@@ -330,6 +358,10 @@ const interval = setInterval(() => {
       roomEventBuffers.set(handle.code, buffer);
     }
     buffer.push(...handle.room.step());
+    for (const slot of handle.room.drainExpiredSlots()) {
+      console.log(`[expire] slot=${slot} <- ${handle.code} reconnect grace elapsed`);
+      broadcastToRoom(handle.code, { type: "player-left", slot });
+    }
     if (!isSnapshotTick) continue;
     if (handle.room.playerCount() === 0) {
       buffer.length = 0;
@@ -343,6 +375,7 @@ const interval = setInterval(() => {
     buffer.length = 0;
   }
   if (isSnapshotTick) {
+    admitPlayers(manager.reapEmptyRooms());
     for (const code of roomEventBuffers.keys()) {
       if (!manager.room(code)) roomEventBuffers.delete(code);
     }

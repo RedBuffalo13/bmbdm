@@ -124,7 +124,9 @@ export class DeathmatchHud {
       row.row.hidden = false;
       row.row.className = `hud__score-row hud__score-row--${rosterEntry.accent}`;
       if (slot === params.localSlot) row.row.classList.add("hud__score-row--local");
-      row.name.textContent = rosterEntry.name;
+      const disconnected = player !== undefined && player.connected === false;
+      row.row.classList.toggle("hud__score-row--offline", disconnected);
+      row.name.textContent = disconnected ? `${rosterEntry.name} (offline)` : rosterEntry.name;
       row.score.textContent = `${player?.frags ?? 0} / ${player?.deaths ?? 0}`;
     }
   }
@@ -136,14 +138,24 @@ export class DeathmatchHud {
       return;
     }
 
-    if (state.status === "finished" && state.result) {
+    if ((state.status === "finished" || state.status === "waiting-ready") && state.result) {
+      let headline: string;
       if (state.result.draw) {
-        this.message.textContent = `ROUND DRAW — ${state.result.highestFrags} FRAGS`;
+        headline = `ROUND DRAW — ${state.result.highestFrags} FRAGS`;
       } else {
         const winners = state.result.winnerSlots
           .map((slot) => params.roster.find((entry) => entry.slot === slot)?.name ?? `Player ${slot + 1}`)
           .join(", ");
-        this.message.textContent = `${winners} WINS — NEXT ROUND SOON`;
+        headline = `${winners} WINS`;
+      }
+      if (state.status === "waiting-ready") {
+        const connected = state.players.filter((player) => player.connected).length;
+        const ready = state.readySlots.length;
+        const localReady = params.localSlot !== null && state.readySlots.includes(params.localSlot);
+        const prompt = localReady ? "WAITING FOR OTHERS" : "PRESS ENTER WHEN READY";
+        this.message.textContent = `${headline} — ${prompt} · READY ${ready}/${connected}`;
+      } else {
+        this.message.textContent = `${headline} — NEXT ROUND SOON`;
       }
       return;
     }
@@ -171,7 +183,10 @@ export class DeathmatchHud {
       disconnected: "CONNECTION LOST",
       error: "CONNECTION ERROR",
     };
-    this.connection.textContent = `${label[params.connectionState]}${suffix}`;
+    const text = params.connectionState === "connecting" && params.connectionDetail === "reconnecting"
+      ? "RECONNECTING TO ARENA SERVER"
+      : `${label[params.connectionState]}${suffix}`;
+    this.connection.textContent = text;
   }
 }
 

@@ -117,6 +117,27 @@ export class RoomManager {
     return this.drainQueue();
   }
 
+  /** Locates a disconnected slot held for a reconnect token across all rooms. */
+  findReconnectSlot(token: string): { handle: RoomHandle; slot: number } | null {
+    for (const handle of this.rooms.values()) {
+      const slot = handle.room.disconnectedSlotForToken(token);
+      if (slot !== null) return { handle, slot };
+    }
+    return null;
+  }
+
+  /** Destroys rooms whose last held slot expired. Returns queue admissions. */
+  reapEmptyRooms(): Admission[] {
+    let destroyed = false;
+    for (const handle of [...this.rooms.values()]) {
+      if (handle.room.playerCount() !== 0) continue;
+      this.rooms.delete(handle.code);
+      destroyed = true;
+      this.log(`[room] ${handle.code} destroyed (rooms=${this.rooms.size}/${this.maxRooms})`);
+    }
+    return destroyed ? this.drainQueue() : [];
+  }
+
   cancelQueued(id: number): boolean {
     const index = this.queue.findIndex((entry) => entry.id === id);
     if (index < 0) return false;
@@ -200,7 +221,9 @@ export class RoomManager {
     if (!code) return null;
     if (this.rooms.size >= this.maxRooms) return null;
     if (this.rooms.has(code)) return this.rooms.get(code)!;
-    const handle: RoomHandle = { code, room: this.createRoom(), createdAt: Date.now(), coded };
+    const room = this.createRoom();
+    room.setLabel(code);
+    const handle: RoomHandle = { code, room, createdAt: Date.now(), coded };
     this.rooms.set(code, handle);
     this.log(`[room] ${code} created (${coded ? "coded" : "auto"}) rooms=${this.rooms.size}/${this.maxRooms}`);
     return handle;

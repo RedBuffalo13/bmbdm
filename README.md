@@ -1,5 +1,7 @@
 ![Meltdown](docs/screenshots/banner.png)
 
+[![ci](https://github.com/RedBuffalo13/bmbdm/actions/workflows/ci.yml/badge.svg)](https://github.com/RedBuffalo13/bmbdm/actions/workflows/ci.yml)
+
 # BMBDM — First-Person Horror Bomberman
 
 **[Русская версия → README.ru.md](README.ru.md)**

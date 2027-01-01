@@ -10,7 +10,9 @@ import type {
   Vec2,
 } from "@bmbdm/game-core";
 
-export const NET_PROTOCOL_VERSION = 4;
+export const NET_PROTOCOL_VERSION = 5;
+export const RECONNECT_GRACE_TICKS = 1800;
+export const ROUND_READY_TIMEOUT_TICKS = 900;
 export const MAX_PLAYER_NAME_LENGTH = 18;
 export const MAX_CLIENT_MESSAGE_BYTES = 1024;
 export const MAX_SERVER_MESSAGE_BYTES = 65536;
@@ -32,6 +34,7 @@ export interface PlayerSnapshot {
   slot: number;
   position: Vec2;
   alive: boolean;
+  connected: boolean;
   respawnTicksRemaining: number;
   spawnProtectionTicks: number;
   bombCapacity: number;
@@ -51,6 +54,7 @@ export interface BombSnapshot {
   range: number;
   passThroughSlots: number[];
   kind: BombKind;
+  sliding: { dx: number; dy: number; progress: number } | null;
 }
 
 export interface ExplosionSnapshot {
@@ -85,7 +89,8 @@ export interface MonsterRespawnSnapshot {
 
 export interface DeathmatchSnapshotState {
   tick: number;
-  status: DeathmatchStatus;
+  status: DeathmatchStatus | "waiting-ready";
+  readySlots: number[];
   timeRemainingTicks: number;
   players: PlayerSnapshot[];
   softBlocks: Record<string, SoftBlockKind>;
@@ -107,10 +112,23 @@ export interface DeathmatchRulesSnapshot {
   monsterRespawnTicks: number;
 }
 
+export interface PerfReport {
+  fpsAvg: number;
+  fpsLow1: number;
+  frameMsAvg: number;
+  frames: number;
+  drawCalls: number;
+  triangles: number;
+  heapMb: number | null;
+  userAgent: string;
+}
+
 export type ClientMessage =
-  | { type: "hello"; protocolVersion: number; name: string; room?: string }
+  | { type: "hello"; protocolVersion: number; name: string; room?: string; reconnectToken?: string }
   | { type: "input"; seq: number; moveX: number; moveY: number; placeBomb: boolean; sprint: boolean; yaw: number }
-  | { type: "ping"; clientTime: number };
+  | { type: "ping"; clientTime: number }
+  | { type: "ready" }
+  | { type: "perf-report"; report: PerfReport };
 
 export type ServerMessage =
   | {
@@ -123,6 +141,7 @@ export type ServerMessage =
       mapVersion: string;
       rules: DeathmatchRulesSnapshot;
       state: DeathmatchSnapshotState;
+      reconnectToken: string;
     }
   | { type: "reject"; reason: string }
   | { type: "queued"; position: number }

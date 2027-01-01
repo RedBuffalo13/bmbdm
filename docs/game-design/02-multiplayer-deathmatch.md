@@ -1,6 +1,10 @@
 # Multiplayer DeathMatch rules baseline
 
-**Status:** confirmed design baseline v1.0, first slice implemented · 2026-12-22
+**Status:** confirmed design baseline v1.0, first slice implemented · 2026-12-22;
+**amendments adopted 2027-01-01** (megaplan M0–M7): player-player body blocking is **enabled**
+(ruleset flag retained for playtest rollback); bomb kicking joins as the fourth classic powerup
+type; reconnect preserves the slot and round progress (frags/deaths) with a base loadout on
+return — the sections below describe the original slice and are superseded in these three points
 **Scope:** 1–4 player browser DeathMatch mode with recurring monster hazards in the molten reactor setting
 
 ## Confirmed player direction

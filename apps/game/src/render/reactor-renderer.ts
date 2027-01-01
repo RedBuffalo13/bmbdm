@@ -192,6 +192,13 @@ export class ReactorRenderer {
     return this.renderer.domElement;
   }
 
+  renderStats(): { drawCalls: number; triangles: number } {
+    return {
+      drawCalls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+    };
+  }
+
   build(state: RendererWorldState, cameraPosition: Vec2): void {
     for (const entry of this.playerSuits.values()) {
       this.scene.remove(entry.model.group);

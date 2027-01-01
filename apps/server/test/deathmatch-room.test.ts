@@ -98,4 +98,108 @@ describe("DeathmatchRoom", () => {
     expect(room.snapshot().players).toEqual([]);
     expect(room.playerCount()).toBe(0);
   });
+  it("logs round statistics when the round finishes", () => {
+    const lines: string[] = [];
+    const room = new DeathmatchRoom(undefined, {
+      ...DEATHMATCH_RULESET,
+      timeLimitSeconds: 1,
+    }, 30, (line) => lines.push(line));
+    room.setLabel("TEST");
+    room.addPlayer("Alpha");
+    room.addPlayer("Beta");
+    room.setInput(0, 1, { moveX: 0, moveY: 0, placeBomb: true, sprint: false }, 0);
+
+    let sawFinish = false;
+    for (let index = 0; index < 200 && !sawFinish; index += 1) {
+      sawFinish = room.step().some((event) => event.type === "round-finished");
+    }
+
+    expect(sawFinish).toBe(true);
+    const line = lines.find((entry) => entry.startsWith("[round] TEST"));
+    expect(line).toBeDefined();
+    expect(line).toMatch(/duration=\d+s players=2 frags=\d+,\d+/);
+    expect(line).toMatch(/deathsBlast=\d+ deathsMonster=\d+ deathsSelf=\d+/);
+    expect(line).toMatch(/powerups=\d+ bombs=\d+ peakPlayers=2/);
+  });
+
+  it("holds a disconnected slot for reconnect and rotates the token", () => {
+    const room = new DeathmatchRoom();
+    room.addPlayer("Alpha");
+    const token = room.playerToken(0);
+    expect(token).toBeTruthy();
+
+    expect(room.markDisconnected(0)).toBe(true);
+    expect(room.snapshot().players[0]?.connected).toBe(false);
+    expect(room.disconnectedSlotForToken(token!)).toBe(0);
+
+    const rotated = room.reconnect(0);
+    expect(rotated).toBeTruthy();
+    expect(rotated).not.toBe(token);
+    expect(room.snapshot().players[0]?.connected).toBe(true);
+    expect(room.disconnectedSlotForToken(token!)).toBeNull();
+  });
+
+  it("expires the slot after the reconnect grace elapses", () => {
+    const room = new DeathmatchRoom();
+    room.addPlayer("Alpha");
+    const token = room.playerToken(0);
+    room.markDisconnected(0);
+
+    for (let index = 0; index < 1810; index += 1) room.step();
+
+    expect(room.drainExpiredSlots()).toEqual([0]);
+    expect(room.playerCount()).toBe(0);
+    expect(room.disconnectedSlotForToken(token!)).toBeNull();
+  });
+
+  it("restarts the round early only when every connected player is ready", () => {
+    const lines: string[] = [];
+    const room = new DeathmatchRoom(undefined, {
+      ...DEATHMATCH_RULESET,
+      timeLimitSeconds: 1,
+    }, 900, (line) => lines.push(line));
+    room.addPlayer("Alpha");
+    room.addPlayer("Beta");
+
+    let sawFinish = false;
+    for (let index = 0; index < 200 && !sawFinish; index += 1) {
+      sawFinish = room.step().some((event) => event.type === "round-finished");
+    }
+    expect(sawFinish).toBe(true);
+    expect(room.snapshot().status).toBe("waiting-ready");
+
+    // One ready of two — no restart.
+    room.markReady(0);
+    for (let index = 0; index < 30; index += 1) room.step();
+    expect(room.snapshot().status).toBe("waiting-ready");
+    expect(room.snapshot().readySlots).toEqual([0]);
+
+    // Both ready — restart on the next step.
+    room.markReady(1);
+    const events = room.step();
+    expect(events.some((event) => event.type === "room-reset")).toBe(true);
+    expect(room.snapshot().status).toBe("running");
+    expect(room.snapshot().readySlots).toEqual([]);
+  });
+
+  it("restarts after the ready timeout without any ready input", () => {
+    const room = new DeathmatchRoom(undefined, {
+      ...DEATHMATCH_RULESET,
+      timeLimitSeconds: 1,
+    }, 60);
+    room.addPlayer("Alpha");
+
+    let sawFinish = false;
+    for (let index = 0; index < 200 && !sawFinish; index += 1) {
+      sawFinish = room.step().some((event) => event.type === "round-finished");
+    }
+    expect(sawFinish).toBe(true);
+
+    let sawReset = false;
+    for (let index = 0; index < 90 && !sawReset; index += 1) {
+      sawReset = room.step().some((event) => event.type === "room-reset");
+    }
+    expect(sawReset).toBe(true);
+  });
+
 });

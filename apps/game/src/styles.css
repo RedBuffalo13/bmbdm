@@ -573,3 +573,24 @@ canvas {
   box-shadow: 0 0 34px rgb(255 180 40 / 22%);
   backdrop-filter: blur(4px);
 }
+
+.perf-overlay {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 30;
+  padding: 4px 10px;
+  font-family: "Consolas", monospace;
+  font-size: 12px;
+  color: #9fe8a9;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(159, 232, 169, 0.35);
+  border-radius: 4px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.hud__score-row--offline {
+  opacity: 0.45;
+  font-style: italic;
+}

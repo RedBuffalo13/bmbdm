@@ -10,10 +10,12 @@ import {
   randomizeDeathmatchArenaPopulation,
   rollPopulationSeed,
 } from "@bmbdm/maps";
+import { randomBytes } from "node:crypto";
 import {
   MAX_ROOM_PLAYERS,
   PLAYER_ACCENTS,
-  ROUND_RESET_TICKS,
+  RECONNECT_GRACE_TICKS,
+  ROUND_READY_TIMEOUT_TICKS,
   sanitizePlayerName,
   type DeathmatchSnapshotState,
   type RoomEvent,
@@ -28,10 +30,32 @@ interface PlayerRecord {
   placeBombPending: boolean;
   lastInputTick: number;
   yaw: number;
+  connected: boolean;
+  reconnectToken: string;
+  disconnectTicks: number;
+  ready: boolean;
+}
+
+function generateToken(): string {
+  return randomBytes(16).toString("hex");
 }
 
 const IDLE_INPUT: PlayerInput = Object.freeze({ moveX: 0, moveY: 0, placeBomb: false, sprint: false });
 const INPUT_TIMEOUT_TICKS = 15;
+
+interface RoundStats {
+  startTick: number;
+  bombs: number;
+  powerups: number;
+  deathsBlast: number;
+  deathsMonster: number;
+  deathsSelf: number;
+  peakPlayers: number;
+}
+
+function freshRoundStats(): RoundStats {
+  return { startTick: 0, bombs: 0, powerups: 0, deathsBlast: 0, deathsMonster: 0, deathsSelf: 0, peakPlayers: 0 };
+}
 
 export class DeathmatchRoom {
   private simulation: DeathmatchSimulation;
@@ -39,18 +63,26 @@ export class DeathmatchRoom {
   private readonly map: DeathmatchMapRuntime;
   private readonly rules: DeathmatchRuleset;
   private readonly roundResetTicks: number;
-  private postRoundTicks = 0;
   private roomTick = 0;
+  private label = "????";
+  private stats = freshRoundStats();
+  private readonly expiredSlots: number[] = [];
+  private readyWaitTicks = 0;
 
   constructor(
     map: DeathmatchMapRuntime = REACTOR_DEATHMATCH_ARENA_V0,
     rules: DeathmatchRuleset = DEATHMATCH_RULESET,
-    roundResetTicks = ROUND_RESET_TICKS,
+    roundResetTicks = ROUND_READY_TIMEOUT_TICKS,
+    private readonly log: (line: string) => void = console.log,
   ) {
     this.map = map;
     this.rules = rules;
     this.roundResetTicks = roundResetTicks;
     this.simulation = this.createSimulation();
+  }
+
+  setLabel(label: string): void {
+    this.label = label;
   }
 
   addPlayer(rawName: string): RosterEntry | null {
@@ -66,7 +98,12 @@ export class DeathmatchRoom {
       placeBombPending: false,
       lastInputTick: this.roomTick,
       yaw: 0,
+      connected: true,
+      reconnectToken: generateToken(),
+      disconnectTicks: 0,
+      ready: false,
     });
+    this.stats.peakPlayers = Math.max(this.stats.peakPlayers, this.players.size);
     return this.rosterEntry(slot, name);
   }
 
@@ -75,6 +112,57 @@ export class DeathmatchRoom {
     this.simulation.removePlayer(slot);
     if (this.players.size === 0) this.resetEmpty();
     return removed;
+  }
+
+  playerToken(slot: number): string | null {
+    return this.players.get(slot)?.reconnectToken ?? null;
+  }
+
+  markDisconnected(slot: number): boolean {
+    const player = this.players.get(slot);
+    if (!player) return false;
+    player.connected = false;
+    player.disconnectTicks = 0;
+    player.ready = false;
+    return true;
+  }
+
+  disconnectedSlotForToken(token: string): number | null {
+    for (const player of this.players.values()) {
+      if (!player.connected && player.reconnectToken === token) return player.slot;
+    }
+    return null;
+  }
+
+  reconnect(slot: number): string | null {
+    const player = this.players.get(slot);
+    if (!player || player.connected) return null;
+    player.connected = true;
+    player.disconnectTicks = 0;
+    player.reconnectToken = generateToken();
+    player.lastInputTick = this.roomTick;
+    player.inputSeq = 0;
+    player.input = { ...IDLE_INPUT };
+    player.placeBombPending = false;
+    return player.reconnectToken;
+  }
+
+  markReady(slot: number): boolean {
+    const player = this.players.get(slot);
+    if (!player || !player.connected) return false;
+    player.ready = true;
+    return true;
+  }
+
+  connectedCount(): number {
+    let count = 0;
+    for (const player of this.players.values()) if (player.connected) count += 1;
+    return count;
+  }
+
+  /** Slots whose reconnect grace expired since the previous drain. */
+  drainExpiredSlots(): number[] {
+    return this.expiredSlots.splice(0, this.expiredSlots.length);
   }
 
   setInput(slot: number, seq: number, input: PlayerInput, yaw: number): boolean {
@@ -96,6 +184,21 @@ export class DeathmatchRoom {
   step(): RoomEvent[] {
     if (this.players.size === 0) return [];
     this.roomTick += 1;
+
+    for (const player of [...this.players.values()]) {
+      if (player.connected) continue;
+      player.disconnectTicks += 1;
+      if (player.disconnectTicks >= RECONNECT_GRACE_TICKS) {
+        this.expiredSlots.push(player.slot);
+        this.players.delete(player.slot);
+        this.simulation.removePlayer(player.slot);
+      }
+    }
+    if (this.players.size === 0) {
+      this.resetEmpty();
+      return [];
+    }
+
     const inputs = new Map<number, PlayerInput>();
     for (const [slot, player] of this.players) {
       const inputFresh = this.roomTick - player.lastInputTick <= INPUT_TIMEOUT_TICKS;
@@ -109,18 +212,24 @@ export class DeathmatchRoom {
     }
 
     const events: RoomEvent[] = this.simulation.step(inputs);
+    for (const event of events) this.accumulate(event);
+
     if (this.simulation.state.status !== "finished") {
-      this.postRoundTicks = 0;
+      this.readyWaitTicks = 0;
       return events;
     }
 
     if (events.some((event) => event.type === "round-finished")) {
-      this.postRoundTicks = 0;
+      this.logRoundStats();
+      this.readyWaitTicks = 0;
+      for (const player of this.players.values()) player.ready = false;
       return events;
     }
 
-    this.postRoundTicks += 1;
-    if (this.postRoundTicks >= this.roundResetTicks) {
+    this.readyWaitTicks += 1;
+    const connected = [...this.players.values()].filter((player) => player.connected);
+    const allReady = connected.length > 0 && connected.every((player) => player.ready);
+    if (allReady || this.readyWaitTicks >= this.roundResetTicks) {
       events.push(...this.resetRound());
     }
     return events;
@@ -130,12 +239,16 @@ export class DeathmatchRoom {
     const state = this.simulation.state;
     return {
       tick: state.tick,
-      status: state.status,
+      status: state.status === "finished" ? "waiting-ready" : state.status,
+      readySlots: [...this.players.values()]
+        .filter((player) => player.connected && player.ready)
+        .map((player) => player.slot),
       timeRemainingTicks: state.timeRemainingTicks,
       players: state.players.map((player) => ({
         slot: player.slot,
         position: { ...player.position },
         alive: player.alive,
+        connected: this.players.get(player.slot)?.connected ?? false,
         respawnTicksRemaining: player.respawnTicksRemaining,
         spawnProtectionTicks: player.spawnProtectionTicks,
         bombCapacity: player.bombCapacity,
@@ -155,6 +268,7 @@ export class DeathmatchRoom {
         range: bomb.range,
         passThroughSlots: [...bomb.passThroughSlots],
         kind: bomb.kind,
+        sliding: null,
       })),
       explosions: state.explosions.map((explosion) => ({
         id: explosion.id,
@@ -228,16 +342,44 @@ export class DeathmatchRoom {
     };
   }
 
+  private accumulate(event: RoomEvent): void {
+    if (event.type === "bomb-placed") this.stats.bombs += 1;
+    if (event.type === "powerup-collected") this.stats.powerups += 1;
+    if (event.type === "player-killed") {
+      if (event.cause === "monster") this.stats.deathsMonster += 1;
+      else if (event.killerSlot === null || event.killerSlot === event.playerSlot) this.stats.deathsSelf += 1;
+      else this.stats.deathsBlast += 1;
+    }
+  }
+
+  private logRoundStats(): void {
+    const state = this.simulation.state;
+    const durationSec = ((state.tick - this.stats.startTick) / this.rules.tickRate).toFixed(0);
+    const frags = state.players.map((player) => player.frags).join(",");
+    this.log(
+      `[round] ${this.label} duration=${durationSec}s players=${state.players.length} frags=${frags} ` +
+      `deathsBlast=${this.stats.deathsBlast} deathsMonster=${this.stats.deathsMonster} deathsSelf=${this.stats.deathsSelf} ` +
+      `powerups=${this.stats.powerups} bombs=${this.stats.bombs} peakPlayers=${this.stats.peakPlayers}`,
+    );
+  }
+
   private resetRound(): RoomEvent[] {
     const slots = [...this.players.keys()].sort((a, b) => a - b);
     this.simulation = this.createSimulation();
     for (const slot of slots) this.simulation.addPlayer(slot);
-    this.postRoundTicks = 0;
+    this.readyWaitTicks = 0;
+    for (const slot of slots) {
+      const player = this.players.get(slot);
+      if (player) player.ready = false;
+    }
+    this.stats = freshRoundStats();
+    this.stats.peakPlayers = slots.length;
     return [{ type: "room-reset", tick: this.simulation.state.tick }];
   }
 
   private resetEmpty(): void {
     this.simulation = this.createSimulation();
-    this.postRoundTicks = 0;
+    this.readyWaitTicks = 0;
+    this.stats = freshRoundStats();
   }
 }

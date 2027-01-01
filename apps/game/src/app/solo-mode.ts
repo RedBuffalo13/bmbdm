@@ -7,6 +7,8 @@ import {
 } from "@bmbdm/maps";
 import { AudioDirector } from "../audio/audio-director.js";
 import { exposeDebugHandle } from "./debug-handle.js";
+import { PerfMonitor } from "./perf-monitor.js";
+import { PerfOverlay } from "./perf-overlay.js";
 import { createInputSource } from "../input/create-input-source.js";
 import type { InputKind } from "../input/input-source.js";
 import { loadReactorCreatureFactory, type ReactorCreatureFactory } from "../render/reactor-creatures-glb.js";
@@ -56,7 +58,14 @@ function startSoloMode(
   let simulation = new GameSimulation(rollSoloMap());
   const renderer = new ReactorRenderer(root, REACTOR_SERVICE_DECK_V0, undefined, propFactory, creatureFactory);
   const input = createInputSource(inputKind, renderer.canvas, root);
-  exposeDebugHandle({ input, state: () => simulation.state });
+  const perfMonitor = new PerfMonitor();
+  const debugMode = new URLSearchParams(window.location.search).get("debug") === "1";
+  const perfOverlay = new PerfOverlay(root, debugMode);
+  exposeDebugHandle({
+    input,
+    state: () => simulation.state,
+    perf: () => perfMonitor.report(renderer.renderStats().drawCalls, renderer.renderStats().triangles),
+  });
   const hud = new Hud(root);
   const audio = new AudioDirector();
   const crosshair = document.createElement("div");
@@ -66,6 +75,7 @@ function startSoloMode(
   const fixedDt = 1 / CLASSIC_RULESET.tickRate;
   let accumulator = 0;
   let previousTime = performance.now();
+  let overlayFrameSkip = 0;
 
   function reset(): void {
     simulation = new GameSimulation(rollSoloMap());
@@ -84,6 +94,7 @@ function startSoloMode(
 
   function frame(now: number): void {
     const elapsed = Math.min(0.1, (now - previousTime) / 1000);
+    perfMonitor.recordFrame(now - previousTime);
     previousTime = now;
     if (input.consumeRestart()) reset();
     input.update?.(elapsed);
@@ -114,6 +125,11 @@ function startSoloMode(
     );
     renderer.sync(simulation.state, simulation.state.player.position, input.yaw, input.pitch);
     hud.update(simulation.state, engaged);
+    overlayFrameSkip = (overlayFrameSkip + 1) % 10;
+    if (overlayFrameSkip === 0) {
+      const stats = renderer.renderStats();
+      perfOverlay.update(perfMonitor.stats(), stats.drawCalls, stats.triangles);
+    }
     requestAnimationFrame(frame);
   }
 

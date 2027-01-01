@@ -189,4 +189,42 @@ describe("RoomManager capacity edge cases", () => {
     expect(names).toContain("q3");
     expect(manager.queueLength()).toBe(0);
   });
+  it("locates a disconnected slot by reconnect token across rooms", () => {
+    const manager = new RoomManager(2);
+    const joined = manager.tryJoin("Alpha", null);
+    if (joined.outcome !== "joined") throw new Error("expected join");
+    const { handle, player } = joined;
+    const token = handle.room.playerToken(player.slot)!;
+    handle.room.markDisconnected(player.slot);
+
+    const found = manager.findReconnectSlot(token);
+    expect(found?.handle.code).toBe(handle.code);
+    expect(found?.slot).toBe(player.slot);
+    expect(manager.findReconnectSlot("wrong-token")).toBeNull();
+  });
+
+  it("reaps rooms whose last held slot expired and drains the queue", () => {
+    const manager = new RoomManager(1);
+    const players = [];
+    for (let index = 0; index < 4; index += 1) {
+      const joined = manager.tryJoin(`P${index}`, null);
+      if (joined.outcome !== "joined") throw new Error("expected join");
+      players.push(joined);
+    }
+    const queued = manager.tryJoin("Waiting", null);
+    expect(queued.outcome).toBe("queued");
+
+    const handle = players[0]!.handle;
+    for (const joined of players) handle.room.markDisconnected(joined.player.slot);
+    for (let index = 0; index < 1810; index += 1) handle.room.step();
+    expect(handle.room.playerCount()).toBe(0);
+
+    const admissions = manager.reapEmptyRooms();
+    expect(admissions).toHaveLength(1);
+    expect(admissions[0]?.entry.name).toBe("Waiting");
+    // the drained admission immediately recreates a room for the waiting player
+    expect(manager.roomCount()).toBe(1);
+    expect(admissions[0]?.handle.room.playerCount()).toBe(1);
+  });
+
 });
