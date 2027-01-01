@@ -44,7 +44,13 @@ export interface ReactorRendererMap {
 
 export interface RendererWorldState {
   softBlocks: Record<string, SoftBlockKind>;
-  bombs: readonly { id: number; tile: TilePos; range: number; kind?: BombKind }[];
+  bombs: readonly {
+    id: number;
+    tile: TilePos;
+    range: number;
+    kind?: BombKind;
+    sliding?: { dx: number; dy: number; progress: number } | null;
+  }[];
   explosions: readonly { id: number; tiles: readonly TilePos[]; remainingTicks: number; kind?: BombKind }[];
   enemies: readonly {
     id: number;
@@ -97,6 +103,7 @@ interface RenderMaterials {
   powerupBomb: THREE.MeshStandardMaterial;
   powerupFlame: THREE.MeshStandardMaterial;
   powerupSpeed: THREE.MeshStandardMaterial;
+  powerupKick: THREE.MeshStandardMaterial;
   enemyEye: THREE.MeshStandardMaterial;
 }
 
@@ -504,6 +511,7 @@ export class ReactorRenderer {
       powerupBomb: new THREE.MeshStandardMaterial({ color: 0x39c8ff, emissive: 0x39c8ff, emissiveIntensity: 0.7 }),
       powerupFlame: new THREE.MeshStandardMaterial({ color: 0xffd23a, emissive: 0xffd23a, emissiveIntensity: 0.7 }),
       powerupSpeed: new THREE.MeshStandardMaterial({ color: 0x7cff5a, emissive: 0x7cff5a, emissiveIntensity: 0.7 }),
+      powerupKick: new THREE.MeshStandardMaterial({ color: 0xc46eff, emissive: 0xc46eff, emissiveIntensity: 0.7 }),
       enemyEye: new THREE.MeshStandardMaterial({ color: 0xff2a1a, emissive: 0xff1808, emissiveIntensity: 1.8 }),
     };
   }
@@ -758,7 +766,12 @@ export class ReactorRenderer {
         this.scene.add(group);
       }
       const center = centerOfTile(bomb.tile);
-      group.position.set(center.x, 0, center.z);
+      const slide = bomb.sliding ?? null;
+      group.position.set(
+        center.x + (slide ? slide.dx * slide.progress * TILE_SIZE_METERS : 0),
+        0,
+        center.z + (slide ? slide.dy * slide.progress * TILE_SIZE_METERS : 0),
+      );
       const pulse = 1 + 0.08 * Math.sin(performance.now() * 0.018);
       group.scale.setScalar(pulse);
       this.syncBlastPreview(state, bomb.id, bomb.tile, bomb.range, bomb.kind ?? "plasma");
@@ -1016,6 +1029,7 @@ export class ReactorRenderer {
       "bomb-capacity": this.materials.powerupBomb,
       "blast-range": this.materials.powerupFlame,
       speed: this.materials.powerupSpeed,
+      "bomb-kick": this.materials.powerupKick,
     };
     for (const powerup of state.powerups) {
       if (powerup.revealed === false) continue;

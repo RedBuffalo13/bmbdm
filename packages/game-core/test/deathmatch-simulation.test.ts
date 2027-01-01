@@ -277,6 +277,7 @@ describe("DeathmatchSimulation monster hazards", () => {
       range: 2,
       passThroughSlots: [],
       kind: "slime",
+    sliding: null,
     });
     const events = stepMany(sim, 1);
     const kill = events.find((event) => event.type === "player-killed");
@@ -405,6 +406,7 @@ describe("DeathmatchSimulation monster movement versus bombs", () => {
       passThroughSlots: [],
       ownerSlot: null,
       kind: "slime",
+    sliding: null,
     });
     stepMany(sim, 400);
     const monster = sim.state.enemies[0];
@@ -447,6 +449,7 @@ describe("DeathmatchSimulation slime restraint and powerup destruction", () => {
       range: 3,
       passThroughSlots: [],
       kind: "slime",
+    sliding: null,
     });
     stepMany(sim, 1);
     expect(Object.keys(sim.state.softBlocks).length).toBe(before);
@@ -463,6 +466,7 @@ describe("DeathmatchSimulation slime restraint and powerup destruction", () => {
       range: 3,
       passThroughSlots: [],
       kind: "plasma",
+    sliding: null,
     });
     stepMany(sim, 1);
     expect(Object.keys(sim.state.softBlocks).length).toBeLessThan(before);
@@ -510,6 +514,7 @@ describe("DeathmatchSimulation slime restraint and powerup destruction", () => {
       range: 1,
       passThroughSlots: [],
       kind: "plasma",
+    sliding: null,
     });
     stepMany(sim, 1);
     expect(sim.state.powerups.find((candidate) => candidate.id === powerup.id)).toBeUndefined();
@@ -530,9 +535,117 @@ describe("DeathmatchSimulation slime restraint and powerup destruction", () => {
       range: 1,
       passThroughSlots: [],
       kind: "plasma",
+    sliding: null,
     });
     stepMany(sim, 1);
     const surviving = sim.state.powerups.find((candidate) => candidate.id === powerup.id);
     expect(surviving?.revealed).toBe(true);
+  });
+});
+
+describe("DeathmatchSimulation bomb kicking", () => {
+  function kickingSim(): DeathmatchSimulation {
+    const sim = createFourPlayerSim();
+    for (const player of sim.state.players) player.bombKick = true;
+    return sim;
+  }
+
+  it("slides a plasma bomb along the movement direction until a wall", () => {
+    const sim = kickingSim();
+    const player = sim.state.players[0]!;
+    // open row 3: place the bomb at (2,3), step back left, walk right into it
+    player.position = { x: 2.5, y: 3.5 };
+    sim.step(inputs({ 0: PLACE }));
+    const bomb = sim.state.bombs[0]!;
+    expect(bomb.tile).toEqual({ x: 2, y: 3 });
+
+    player.position = { x: 1.5, y: 3.5 };
+    sim.step(inputs()); // pass-through clears once the player left the bomb tile
+
+    const walkRight: PlayerInput = { moveX: 1, moveY: 0, placeBomb: false, sprint: false };
+    let kicked = false;
+    for (let index = 0; index < 30; index += 1) {
+      sim.step(inputs({ 0: walkRight }));
+      if (bomb.sliding) {
+        kicked = true;
+        break;
+      }
+    }
+    expect(kicked).toBe(true);
+    expect(bomb.sliding?.dx).toBe(1);
+
+    stepMany(sim, 40);
+    expect(bomb.sliding).toBeNull();
+    // row 3 is open floor from x=1 to x=5, wall at x=6 — the bomb rests at (5,3)
+    expect(bomb.tile).toEqual({ x: 5, y: 3 });
+  });
+
+  it("does not slide bombs without the powerup", () => {
+    const sim = createFourPlayerSim();
+    sim.step(inputs({ 0: PLACE }));
+    const bomb = sim.state.bombs[0]!;
+    stepMany(sim, 20, inputs({ 0: { moveX: 1, moveY: 0, placeBomb: false, sprint: false } }));
+    expect(bomb.sliding).toBeNull();
+  });
+
+  it("keeps the fuse ticking while sliding and explodes at the resting tile", () => {
+    const sim = kickingSim();
+    sim.step(inputs({ 0: PLACE }));
+    const bomb = sim.state.bombs[0]!;
+    bomb.sliding = { dx: 1, dy: 0, progress: 0 };
+    const fuseBefore = bomb.remainingTicks;
+    stepMany(sim, 10);
+    expect(bomb.remainingTicks).toBeLessThan(fuseBefore);
+  });
+
+  it("stops a sliding bomb at soft blocks", () => {
+    const sim = kickingSim();
+    // inject a soft block at (2,1) and slide a bomb rightward from (1,1)
+    sim.state.softBlocks["2,1"] = "cargo";
+    sim.step(inputs({ 0: PLACE }));
+    const bomb = sim.state.bombs[0]!;
+    bomb.sliding = { dx: 1, dy: 0, progress: 0.9 };
+    stepMany(sim, 30);
+    expect(bomb.sliding).toBeNull();
+    expect(bomb.tile).toEqual({ x: 1, y: 1 });
+  });
+});
+
+describe("DeathmatchSimulation body blocking", () => {
+  it("players cannot overlap when body blocking is on", () => {
+    const sim = createFourPlayerSim();
+    const a = sim.state.players[0]!;
+    const b = sim.state.players[1]!;
+    // teleport both to open floor row 3 and walk them into each other
+    a.position = { x: 2.5, y: 3.5 };
+    b.position = { x: 3.4, y: 3.5 };
+    const inputMap = inputs({
+      0: { moveX: 1, moveY: 0, placeBomb: false, sprint: false },
+      1: { moveX: -1, moveY: 0, placeBomb: false, sprint: false },
+    });
+    stepMany(sim, 60, inputMap);
+    const distance = Math.hypot(b.position.x - a.position.x, b.position.y - a.position.y);
+    expect(distance).toBeGreaterThanOrEqual(0.6);
+  });
+
+  it("players overlap freely when the ruleset flag is off", () => {
+    const sim = createFourPlayerSim({ ...DEATHMATCH_RULESET, playerBodyBlocking: false });
+    const a = sim.state.players[0]!;
+    const b = sim.state.players[1]!;
+    a.position = { x: 2.5, y: 3.5 };
+    b.position = { x: 3.4, y: 3.5 };
+    const inputMap = inputs({
+      0: { moveX: 1, moveY: 0, placeBomb: false, sprint: false },
+      1: { moveX: -1, moveY: 0, placeBomb: false, sprint: false },
+    });
+    let minDistance = Number.POSITIVE_INFINITY;
+    for (let index = 0; index < 60; index += 1) {
+      sim.step(inputMap);
+      minDistance = Math.min(
+        minDistance,
+        Math.hypot(b.position.x - a.position.x, b.position.y - a.position.y),
+      );
+    }
+    expect(minDistance).toBeLessThan(0.6);
   });
 });

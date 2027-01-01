@@ -24,6 +24,7 @@ function validSnapshotState(): Record<string, unknown> {
         bombCapacity: 1,
         blastRange: 2,
         speedTilesPerSecond: 3.4,
+        bombKick: false,
         frags: 0,
         deaths: 0,
         lastInputSeq: 4,

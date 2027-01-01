@@ -59,6 +59,10 @@ export const REACTOR_DEATHMATCH_ARENA_V0: DeathmatchArenaDefinition = Object.fre
     Object.freeze({ type: "blast-range" as const, tile: Object.freeze({ x: 17, y: 3 }) }),
     Object.freeze({ type: "blast-range" as const, tile: Object.freeze({ x: 8, y: 18 }) }),
     Object.freeze({ type: "blast-range" as const, tile: Object.freeze({ x: 17, y: 18 }) }),
+    Object.freeze({ type: "bomb-kick" as const, tile: Object.freeze({ x: 11, y: 2 }) }),
+    Object.freeze({ type: "bomb-kick" as const, tile: Object.freeze({ x: 14, y: 2 }) }),
+    Object.freeze({ type: "bomb-kick" as const, tile: Object.freeze({ x: 11, y: 19 }) }),
+    Object.freeze({ type: "bomb-kick" as const, tile: Object.freeze({ x: 14, y: 19 }) }),
   ]),
   randomSeed: 0x5eed002,
 });

@@ -40,6 +40,7 @@ export interface PlayerSnapshot {
   bombCapacity: number;
   blastRange: number;
   speedTilesPerSecond: number;
+  bombKick: boolean;
   frags: number;
   deaths: number;
   lastInputSeq: number;

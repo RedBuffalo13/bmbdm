@@ -11,7 +11,7 @@ describe("REACTOR_SERVICE_DECK_V0", () => {
     expect(REACTOR_SERVICE_DECK_V0.layout).toHaveLength(22);
     expect(REACTOR_SERVICE_DECK_V0.layout[0]).toHaveLength(26);
     expect(REACTOR_SERVICE_DECK_V0.enemySpawns).toHaveLength(8);
-    expect(REACTOR_SERVICE_DECK_V0.hiddenPowerups).toHaveLength(6);
+    expect(REACTOR_SERVICE_DECK_V0.hiddenPowerups).toHaveLength(8);
     const types = REACTOR_SERVICE_DECK_V0.enemySpawns.map((spawn) => spawn.type).sort();
     expect(types).toEqual([
       "broodmass",

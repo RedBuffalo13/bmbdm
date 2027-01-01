@@ -3,7 +3,7 @@ import type { EnemyType, Vec2 } from "@bmbdm/game-core";
 export interface AudioWorldState {
   tick: number;
   running: boolean;
-  bombs: readonly { remainingTicks: number }[];
+  bombs: readonly { id?: number; remainingTicks: number; sliding?: { dx: number; dy: number; progress: number } | null }[];
   enemies: readonly {
     id: number;
     type: EnemyType;
@@ -39,9 +39,20 @@ export class AudioDirector {
     this.clearEnemyVoices();
   }
 
+  private readonly slidingBombs = new Set<number>();
+
   update(state: AudioWorldState, yaw: number): void {
     const context = this.readyContext();
     if (!context) return;
+    const nowSliding = new Set<number>();
+    for (const bomb of state.bombs) {
+      if (bomb.id === undefined) continue;
+      if (!bomb.sliding) continue;
+      nowSliding.add(bomb.id);
+      if (!this.slidingBombs.has(bomb.id)) this.pulse(150, 0.1, 0.14);
+    }
+    this.slidingBombs.clear();
+    for (const id of nowSliding) this.slidingBombs.add(id);
     this.updateEnemyVoices(state, yaw);
     if (!state.running || state.bombs.length === 0) {
       if (state.bombs.length === 0) this.nextBombPulseTick = 0;

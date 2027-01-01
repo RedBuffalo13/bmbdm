@@ -42,6 +42,7 @@ function injectBomb(
     range,
     passThroughPlayer: false,
     kind,
+    sliding: null,
   });
 }
 

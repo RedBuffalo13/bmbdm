@@ -35,6 +35,7 @@ export class Hud {
       `BOMBS ${state.player.bombCapacity - state.bombs.filter((bomb) => bomb.kind !== "slime").length}/${state.player.bombCapacity}`,
       `BLAST ${state.player.blastRange}`,
       `SPEED ${state.player.speedTilesPerSecond.toFixed(1)}`,
+      ...(state.player.bombKick ? ["KICK"] : []),
       `LIVES ${state.player.lives}`,
       `HOSTILES ${enemies}`,
     ].join("  ·  ");

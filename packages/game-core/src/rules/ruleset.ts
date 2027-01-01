@@ -20,6 +20,8 @@ export interface Ruleset {
   slimeTrailLength: number;
   slimeBombMoveTiles: number;
   slimeBombBlastRange: number;
+  bombKickSpeedTilesPerSecond: number;
+  playerBodyBlocking: boolean;
 }
 
 export const CLASSIC_RULESET: Ruleset = Object.freeze({
@@ -44,4 +46,6 @@ export const CLASSIC_RULESET: Ruleset = Object.freeze({
   slimeTrailLength: 2,
   slimeBombMoveTiles: 5,
   slimeBombBlastRange: 2,
+  bombKickSpeedTilesPerSecond: 5.5,
+  playerBodyBlocking: true,
 });

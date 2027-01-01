@@ -47,6 +47,8 @@ export const REACTOR_SERVICE_DECK_V0: ReactorMapDefinition = Object.freeze({
     Object.freeze({ type: "blast-range" as const, tile: Object.freeze({ x: 9, y: 20 }) }),
     Object.freeze({ type: "speed" as const, tile: Object.freeze({ x: 1, y: 11 }) }),
     Object.freeze({ type: "speed" as const, tile: Object.freeze({ x: 23, y: 20 }) }),
+    Object.freeze({ type: "bomb-kick" as const, tile: Object.freeze({ x: 8, y: 9 }) }),
+    Object.freeze({ type: "bomb-kick" as const, tile: Object.freeze({ x: 4, y: 15 }) }),
   ]),
   exitTile: Object.freeze({ x: 19, y: 18 }),
   pressureSpawns: Object.freeze([

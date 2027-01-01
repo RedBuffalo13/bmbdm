@@ -254,6 +254,7 @@ export class DeathmatchRoom {
         bombCapacity: player.bombCapacity,
         blastRange: player.blastRange,
         speedTilesPerSecond: player.speedTilesPerSecond,
+        bombKick: player.bombKick,
         frags: player.frags,
         deaths: player.deaths,
         lastInputSeq: this.players.get(player.slot)?.inputSeq ?? 0,
@@ -268,7 +269,7 @@ export class DeathmatchRoom {
         range: bomb.range,
         passThroughSlots: [...bomb.passThroughSlots],
         kind: bomb.kind,
-        sliding: null,
+        sliding: bomb.sliding ? { ...bomb.sliding } : null,
       })),
       explosions: state.explosions.map((explosion) => ({
         id: explosion.id,

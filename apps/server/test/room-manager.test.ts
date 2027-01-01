@@ -191,7 +191,7 @@ describe("RoomManager capacity edge cases", () => {
   });
   it("locates a disconnected slot by reconnect token across rooms", () => {
     const manager = new RoomManager(2);
-    const joined = manager.tryJoin("Alpha", null);
+    const joined = manager.tryJoin("Alpha");
     if (joined.outcome !== "joined") throw new Error("expected join");
     const { handle, player } = joined;
     const token = handle.room.playerToken(player.slot)!;
@@ -207,11 +207,11 @@ describe("RoomManager capacity edge cases", () => {
     const manager = new RoomManager(1);
     const players = [];
     for (let index = 0; index < 4; index += 1) {
-      const joined = manager.tryJoin(`P${index}`, null);
+      const joined = manager.tryJoin(`P${index}`);
       if (joined.outcome !== "joined") throw new Error("expected join");
       players.push(joined);
     }
-    const queued = manager.tryJoin("Waiting", null);
+    const queued = manager.tryJoin("Waiting");
     expect(queued.outcome).toBe("queued");
 
     const handle = players[0]!.handle;

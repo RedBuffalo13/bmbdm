@@ -66,6 +66,7 @@ export interface DeathmatchPlayerState {
   bombCapacity: number;
   blastRange: number;
   speedTilesPerSecond: number;
+  bombKick: boolean;
   frags: number;
   deaths: number;
 }
@@ -78,6 +79,7 @@ export interface DeathmatchBombState {
   range: number;
   passThroughSlots: number[];
   kind: BombKind;
+  sliding: { dx: number; dy: number; progress: number } | null;
 }
 
 export interface DeathmatchExplosionState {
@@ -241,6 +243,7 @@ export class DeathmatchSimulation {
       bombCapacity: this.rules.initialBombCapacity,
       blastRange: this.rules.initialBlastRange,
       speedTilesPerSecond: this.rules.initialSpeedTilesPerSecond,
+      bombKick: false,
       frags: 0,
       deaths: 0,
     };
@@ -370,6 +373,7 @@ export class DeathmatchSimulation {
     player.bombCapacity = this.rules.initialBombCapacity;
     player.blastRange = this.rules.initialBlastRange;
     player.speedTilesPerSecond = this.rules.initialSpeedTilesPerSecond;
+    player.bombKick = false;
     events.push({ type: "player-respawned", playerSlot: player.slot, tile: { ...spawn } });
   }
 
@@ -391,6 +395,71 @@ export class DeathmatchSimulation {
         this.rules.playerRadius,
         (tile) => this.isSolidTileForPlayer(tile, player.slot),
       );
+    }
+    if (this.rules.playerBodyBlocking) this.separatePlayers();
+    for (const player of this.state.players) {
+      if (!player.alive || !player.bombKick) continue;
+      const input = inputs.get(player.slot) ?? IDLE_INPUT;
+      this.tryKickBomb(player, input.moveX, input.moveY);
+    }
+  }
+
+  private separatePlayers(): void {
+    const minDistance = this.rules.playerRadius * 2;
+    const alive = this.state.players.filter((player) => player.alive);
+    for (let first = 0; first < alive.length; first += 1) {
+      for (let second = first + 1; second < alive.length; second += 1) {
+        const a = alive[first]!;
+        const b = alive[second]!;
+        let dx = b.position.x - a.position.x;
+        let dy = b.position.y - a.position.y;
+        let distance = Math.hypot(dx, dy);
+        if (distance >= minDistance) continue;
+        if (distance === 0) {
+          dx = 1;
+          dy = 0;
+          distance = 1;
+        }
+        const push = (minDistance - distance) / 2;
+        const nx = dx / distance;
+        const ny = dy / distance;
+        moveCircleWithCollision(
+          a.position,
+          -nx * push,
+          -ny * push,
+          this.rules.playerRadius,
+          (tile) => this.isSolidTileForPlayer(tile, a.slot),
+        );
+        moveCircleWithCollision(
+          b.position,
+          nx * push,
+          ny * push,
+          this.rules.playerRadius,
+          (tile) => this.isSolidTileForPlayer(tile, b.slot),
+        );
+      }
+    }
+  }
+
+  private tryKickBomb(player: DeathmatchPlayerState, moveX: number, moveY: number): void {
+    if (!Number.isFinite(moveX) || !Number.isFinite(moveY)) return;
+    const dx = Math.abs(moveX) >= Math.abs(moveY) ? Math.sign(moveX) : 0;
+    const dy = dx === 0 ? Math.sign(moveY) : 0;
+    if (dx === 0 && dy === 0) return;
+    // Collision resolution stops the player exactly at the bomb boundary, so a
+    // strict overlap test never fires — detect contact with a small epsilon and
+    // require the bomb to sit in the row or column the player pushes toward.
+    const contactRadius = this.rules.playerRadius + 0.05;
+    const playerTile = tileOf(player.position);
+    for (const bomb of this.state.bombs) {
+      if (bomb.sliding || bomb.kind !== "plasma") continue;
+      if (dx !== 0 && bomb.tile.y !== playerTile.y) continue;
+      if (dy !== 0 && bomb.tile.x !== playerTile.x) continue;
+      if (!circleIntersectsTile(player.position, contactRadius, bomb.tile)) continue;
+      const towardX = bomb.tile.x + 0.5 - player.position.x;
+      const towardY = bomb.tile.y + 0.5 - player.position.y;
+      if (towardX * dx + towardY * dy <= 0) continue;
+      bomb.sliding = { dx, dy, progress: 0 };
     }
   }
 
@@ -424,6 +493,7 @@ export class DeathmatchSimulation {
         range: player.blastRange,
         passThroughSlots,
         kind: "plasma",
+        sliding: null,
       };
       this.state.bombs.push(bomb);
       events.push({
@@ -438,6 +508,7 @@ export class DeathmatchSimulation {
   private advanceBombs(events: DeathmatchEvent[]): void {
     const due: number[] = [];
     for (const bomb of this.state.bombs) {
+      if (bomb.sliding) this.advanceSliding(bomb);
       bomb.passThroughSlots = bomb.passThroughSlots.filter((slot) => {
         const player = this.state.players.find((candidate) => candidate.slot === slot);
         return (
@@ -671,6 +742,7 @@ export class DeathmatchSimulation {
       range: this.rules.slimeBombBlastRange,
       passThroughSlots: [],
       kind: "slime",
+      sliding: null,
     };
     this.state.bombs.push(bomb);
     events.push({
@@ -775,6 +847,8 @@ export class DeathmatchSimulation {
         player.bombCapacity = Math.min(player.bombCapacity + 1, this.rules.maxBombCapacity);
       } else if (powerup.type === "blast-range") {
         player.blastRange = Math.min(player.blastRange + 1, this.rules.maxBlastRange);
+      } else if (powerup.type === "bomb-kick") {
+        player.bombKick = true;
       } else {
         player.speedTilesPerSecond = Math.min(
           player.speedTilesPerSecond + this.rules.speedPowerUpStep,
@@ -831,6 +905,29 @@ export class DeathmatchSimulation {
   private isAtTileCenter(point: Vec2): boolean {
     const center = tileCenter(tileOf(point));
     return Math.abs(point.x - center.x) < 0.035 && Math.abs(point.y - center.y) < 0.035;
+  }
+
+  private advanceSliding(bomb: DeathmatchBombState): void {
+    const slide = bomb.sliding;
+    if (!slide) return;
+    const dt = 1 / this.rules.tickRate;
+    slide.progress += this.rules.bombKickSpeedTilesPerSecond * dt;
+    while (slide.progress >= 1) {
+      const next = { x: bomb.tile.x + slide.dx, y: bomb.tile.y + slide.dy };
+      if (this.isSolidTileForSlidingBomb(next, bomb.id)) {
+        bomb.sliding = null;
+        break;
+      }
+      bomb.tile = next;
+      bomb.passThroughSlots = [];
+      slide.progress -= 1;
+    }
+  }
+
+  private isSolidTileForSlidingBomb(tile: TilePos, bombId: number): boolean {
+    if (!insideGrid(this.grid, tile) || tileAt(this.grid, tile) === "hard") return true;
+    if (this.state.softBlocks[tileKey(tile)]) return true;
+    return this.state.bombs.some((bomb) => bomb.id !== bombId && sameTile(bomb.tile, tile));
   }
 
   private isSolidTileForPlayer(tile: TilePos, playerSlot: number): boolean {

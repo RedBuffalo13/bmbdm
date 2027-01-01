@@ -503,7 +503,7 @@ export function createReactorEnvironmentTexture(): Texture {
   return texture;
 }
 
-type PowerupPictogramType = "bomb-capacity" | "blast-range" | "speed";
+type PowerupPictogramType = "bomb-capacity" | "blast-range" | "speed" | "bomb-kick";
 
 function pictogramCanvas(painter: (context: CanvasRenderingContext2D, size: number) => void): CanvasTexture {
   const size = 128;
@@ -606,6 +606,20 @@ function drawSpeedIcon(context: CanvasRenderingContext2D, size: number): void {
 }
 
 /** Camera-facing pictogram for a powerup pickup: colored backing disc plus a dark icon. */
+function drawKickIcon(context: CanvasRenderingContext2D, size: number): void {
+  drawBombIcon(context, size);
+  const unit = size / 128;
+  context.strokeStyle = "#0c1016";
+  context.lineWidth = 7 * unit;
+  context.lineCap = "round";
+  for (const [y, length] of [[58, 22], [76, 30], [94, 22]] as const) {
+    context.beginPath();
+    context.moveTo(30 * unit, y * unit);
+    context.lineTo((30 - length) * unit, y * unit);
+    context.stroke();
+  }
+}
+
 export function createPowerupPictogramTexture(type: PowerupPictogramType): CanvasTexture {
   return pictogramCanvas((context, size) => {
     if (type === "bomb-capacity") {
@@ -614,6 +628,9 @@ export function createPowerupPictogramTexture(type: PowerupPictogramType): Canva
     } else if (type === "blast-range") {
       pictogramBacking(context, size, "rgba(255,210,58,0.92)");
       drawFlameIcon(context, size);
+    } else if (type === "bomb-kick") {
+      pictogramBacking(context, size, "rgba(196,110,255,0.92)");
+      drawKickIcon(context, size);
     } else {
       pictogramBacking(context, size, "rgba(124,255,90,0.92)");
       drawSpeedIcon(context, size);

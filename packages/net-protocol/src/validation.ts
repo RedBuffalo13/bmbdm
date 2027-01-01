@@ -15,7 +15,7 @@ import {
 const SUIT_ACCENTS = new Set(PLAYER_ACCENTS);
 const ENEMY_TYPES = new Set(["shambler", "crawler", "broodmass"]);
 const BOMB_KINDS = new Set(["plasma", "slime"]);
-const POWERUP_TYPES = new Set(["bomb-capacity", "blast-range", "speed"]);
+const POWERUP_TYPES = new Set(["bomb-capacity", "blast-range", "speed", "bomb-kick"]);
 const SOFT_BLOCK_KINDS = new Set(["cargo", "organic"]);
 const DEATHMATCH_STATUSES = new Set(["running", "finished", "waiting-ready"]);
 const MAX_ARRAY_ITEMS = 256;
@@ -135,6 +135,7 @@ function playerSnapshot(value: unknown): value is DeathmatchSnapshotState["playe
     nonNegativeInteger(value.bombCapacity) &&
     nonNegativeInteger(value.blastRange) &&
     finiteNumber(value.speedTilesPerSecond) &&
+    booleanValue(value.bombKick) &&
     nonNegativeInteger(value.frags) &&
     nonNegativeInteger(value.deaths) &&
     nonNegativeInteger(value.lastInputSeq) &&

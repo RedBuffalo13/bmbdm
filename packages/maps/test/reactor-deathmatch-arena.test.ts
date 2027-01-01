@@ -30,7 +30,7 @@ describe("REACTOR_DEATHMATCH_ARENA_V0", () => {
 
   it("contains recurring monster hazards and symmetric powerup distribution", () => {
     expect(REACTOR_DEATHMATCH_ARENA_V0.monsterSpawns).toHaveLength(9);
-    expect(REACTOR_DEATHMATCH_ARENA_V0.hiddenPowerups).toHaveLength(12);
+    expect(REACTOR_DEATHMATCH_ARENA_V0.hiddenPowerups).toHaveLength(16);
     const counts = new Map<string, number>();
     for (const powerup of REACTOR_DEATHMATCH_ARENA_V0.hiddenPowerups) {
       counts.set(powerup.type, (counts.get(powerup.type) ?? 0) + 1);

@@ -106,6 +106,7 @@ export class DeathmatchHud {
       `BOMBS ${local.bombCapacity - ownedBombs}/${local.bombCapacity}`,
       `BLAST ${local.blastRange}`,
       `SPEED ${local.speedTilesPerSecond.toFixed(1)}`,
+      ...(local.bombKick ? ["KICK"] : []),
       `HOSTILES ${hostiles}`,
     ];
     if (params.pingMs !== null) parts.push(`PING ${Math.round(params.pingMs)}ms`);

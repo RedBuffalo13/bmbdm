@@ -202,6 +202,7 @@ describe("broodmass slime bombs", () => {
       range: CLASSIC_RULESET.slimeBombBlastRange,
       passThroughPlayer: false,
       kind: "slime",
+    sliding: null,
     });
     sim.state.player.position = tileCenter({ x: 4, y: 1 });
     const events = sim.step(IDLE);
@@ -252,6 +253,7 @@ describe("enemy movement versus bombs", () => {
       range: 2,
       passThroughPlayer: false,
       kind: "plasma",
+    sliding: null,
     });
     stepMany(sim, 400);
     const shambler = sim.state.enemies[0];
