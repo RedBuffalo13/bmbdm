@@ -16,6 +16,14 @@ Source: [davepoon/buildwithclaude](https://github.com/davepoon/buildwithclaude) 
 
 ## Installation (Claude Code)
 
+> **Topology note.** The example below registers each guard separately — one
+> process spawn per guard per tool call. Where process startup is expensive
+> (node on Windows, slow or scanned filesystems) the serialized sum exceeds
+> hook timeouts and guards silently skip. Prefer the merged single-process
+> topology — see `merged-runner.md` in this directory; the `scripts/` folder
+> ships the ready node implementation.
+
+
 1. Copy the scripts to `~/.claude/hooks/`:
 
 ```bash

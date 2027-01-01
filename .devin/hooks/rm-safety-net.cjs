@@ -2,9 +2,6 @@
 
 const { readHookInput, getCommand, block, tokenizeShell } = require('./hook-utils.cjs');
 
-const command = getCommand(readHookInput());
-if (!command) process.exit(0);
-
 const SAFE_DIRS = new Set([
   'node_modules',
   'dist',
@@ -82,20 +79,31 @@ function checkRmSegment(segment) {
   }
 }
 
-for (const segment of command.split(/&&|\|\||[;|\n]/)) {
-  checkRmSegment(segment.trim());
-}
+function check(command) {
+  if (!command) return;
 
-const findDelete = command.match(/\bfind\s+([^\s]+)[^\n]*\s-delete\b/);
-if (findDelete) {
-  const target = normalizeTarget(findDelete[1]);
-  if (!isSafeTarget(target)) {
-    block(`find -delete outside safe directory: ${findDelete[1]}`);
+  for (const segment of command.split(/&&|\|\||[;|\n]/)) {
+    checkRmSegment(segment.trim());
+  }
+
+  const findDelete = command.match(/\bfind\s+([^\s]+)[^\n]*\s-delete\b/);
+  if (findDelete) {
+    const target = normalizeTarget(findDelete[1]);
+    if (!isSafeTarget(target)) {
+      block(`find -delete outside safe directory: ${findDelete[1]}`);
+    }
+  }
+
+  if (/^\s*(?:sudo\s+)?shred\s/m.test(command)) {
+    block('shred command (secure file deletion)');
   }
 }
 
-if (/^\s*(?:sudo\s+)?shred\s/m.test(command)) {
-  block('shred command (secure file deletion)');
-}
+module.exports = { check };
 
-process.exit(0);
+if (require.main === module || (require.main === undefined && !process.env.BMBDM_HOOK_NESTED)) {
+  const command = getCommand(readHookInput());
+  if (!command) process.exit(0);
+  check(command);
+  process.exit(0);
+}

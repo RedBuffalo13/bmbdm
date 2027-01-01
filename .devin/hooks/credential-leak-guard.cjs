@@ -2,9 +2,6 @@
 
 const { readHookInput, getCommand, block } = require('./hook-utils.cjs');
 
-const command = getCommand(readHookInput());
-if (!command) process.exit(0);
-
 const checks = [
   {
     re: /\b(?:env|printenv|set)\b\s*\|[^\n]*\bgrep\b[^\n]*\b(?:token|secret|key|password|credential|auth|oauth|cookie|session|api[-_.]?key)\b/i,
@@ -44,8 +41,18 @@ const checks = [
   },
 ];
 
-for (const check of checks) {
-  if (check.re.test(command)) block(check.message);
+function check(command) {
+  if (!command) return;
+  for (const probe of checks) {
+    if (probe.re.test(command)) block(probe.message);
+  }
 }
 
-process.exit(0);
+module.exports = { check };
+
+if (require.main === module || (require.main === undefined && !process.env.BMBDM_HOOK_NESTED)) {
+  const command = getCommand(readHookInput());
+  if (!command) process.exit(0);
+  check(command);
+  process.exit(0);
+}
