@@ -139,3 +139,17 @@ spawner reworked into a boss trigger.
   judgement belongs to in-game viewing.
 
 Both commits deployed byte-exact (index-BdNE3_hx.js) and pushed.
+
+## Restart regression fix (commit after shadow lever)
+
+User report: soft blocks invisible after restarting a round (R), though
+still present physically. Root cause class — renderer bookkeeping outliving
+the scene it describes: build() clears the scene but instanced soft-block
+keys, bucket meshes, slime-trail groups, and hit-flash memory persisted.
+Blocks rendered as air because orphaned InstancedMeshes were never
+re-added; trails suppressed as "unchanged". Fixed by resetting all
+per-round sync state in build() and marking bucket meshes with
+sharedPropGeometry. General lesson recorded: when a scene-graph rebuild
+detaches objects, every sync-side tracker keyed on those objects must be
+reset in the same rebuild path — audit bookkeeping fields against the
+reset list, not just the object maps.
