@@ -84,6 +84,7 @@ export class AudioDirector {
       else if (event.type === "monster-killed") this.pulse(150, 0.07, 0.16);
       else if (event.type === "monster-hit") this.pulse(210, 0.09, 0.12);
       else if (event.type === "slime-bomb-dropped") this.pulse(95, 0.08, 0.14);
+      else if (event.type === "boss-spawned") this.bossAwakens();
       else if (event.type === "victory" || event.type === "round-finished") this.victory();
     }
   }
@@ -251,6 +252,12 @@ export class AudioDirector {
 
   private playerKilled(): void {
     this.pulse(110, 0.12, 0.35);
+  }
+
+  private bossAwakens(): void {
+    this.pulse(98, 0.14, 0.28);
+    window.setTimeout(() => this.pulse(73, 0.14, 0.32), 180);
+    window.setTimeout(() => this.pulse(55, 0.16, 0.45), 380);
   }
 
   private victory(): void {

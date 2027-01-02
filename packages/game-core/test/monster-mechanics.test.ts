@@ -42,6 +42,19 @@ function stepMany(sim: GameSimulation, count: number): void {
   for (let index = 0; index < count; index += 1) sim.step(IDLE);
 }
 
+/**
+ * Broodmass is a boss trigger: it never spawns initially and arrives on the
+ * first tick once no other enemies block it. Tests exercising broodmass
+ * mechanics construct a broodmass-only map and step once to receive it.
+ */
+function simWithBoss(
+  tile: { x: number; y: number } = { x: 1, y: 5 },
+): GameSimulation {
+  const sim = new GameSimulation(withEnemies([{ type: "broodmass", tile }]));
+  sim.step(IDLE);
+  return sim;
+}
+
 describe("crawler poison trail", () => {
   it("tracks at most slimeTrailLength tiles behind the crawler", () => {
     const sim = new GameSimulation(withEnemies([{ type: "crawler", tile: { x: 1, y: 5 } }]));
@@ -88,13 +101,16 @@ describe("crawler poison trail", () => {
     expect(sim.state.player.alive).toBe(true);
   });
 
-  it("shamblers and broodmasses leave no trail", () => {
-    const sim = new GameSimulation(
-      withEnemies([
-        { type: "shambler", tile: { x: 1, y: 5 } },
-        { type: "broodmass", tile: { x: 7, y: 5 } },
-      ]),
-    );
+  it("shamblers leave no trail", () => {
+    const sim = new GameSimulation(withEnemies([{ type: "shambler", tile: { x: 1, y: 5 } }]));
+    stepMany(sim, 300);
+    for (const enemy of sim.state.enemies) {
+      expect(enemy.trailTiles).toHaveLength(0);
+    }
+  });
+
+  it("broodmasses leave no trail", () => {
+    const sim = simWithBoss();
     stepMany(sim, 300);
     for (const enemy of sim.state.enemies) {
       expect(enemy.trailTiles).toHaveLength(0);
@@ -119,7 +135,7 @@ describe("broodmass hit points", () => {
   }
 
   it("survives the first two hits and dies on the third", () => {
-    const sim = new GameSimulation(withEnemies([{ type: "broodmass", tile: { x: 1, y: 5 } }]));
+    const sim = simWithBoss();
     const broodmass = () => sim.state.enemies.find((enemy) => enemy.type === "broodmass");
 
     coverWithExplosion(sim, 1001);
@@ -142,7 +158,7 @@ describe("broodmass hit points", () => {
   });
 
   it("counts simultaneous explosions as separate hits", () => {
-    const sim = new GameSimulation(withEnemies([{ type: "broodmass", tile: { x: 1, y: 5 } }]));
+    const sim = simWithBoss();
     coverWithExplosion(sim, 2001);
     coverWithExplosion(sim, 2002);
     coverWithExplosion(sim, 2003);
@@ -153,7 +169,7 @@ describe("broodmass hit points", () => {
   });
 
   it("does not count the same explosion twice across ticks", () => {
-    const sim = new GameSimulation(withEnemies([{ type: "broodmass", tile: { x: 1, y: 5 } }]));
+    const sim = simWithBoss();
     coverWithExplosion(sim, 3001);
     sim.step(IDLE);
     sim.step(IDLE);
@@ -264,7 +280,7 @@ describe("enemy movement versus bombs", () => {
   });
 
   it("broodmass is immune to slime explosions but not plasma", () => {
-    const sim = new GameSimulation(withEnemies([{ type: "broodmass", tile: { x: 1, y: 5 } }]));
+    const sim = simWithBoss();
     const broodmass = () => sim.state.enemies.find((enemy) => enemy.type === "broodmass");
     const tile = () => ({
       x: Math.floor(broodmass()?.position.x ?? 0),

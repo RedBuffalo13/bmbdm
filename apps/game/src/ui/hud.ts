@@ -40,7 +40,9 @@ export class Hud {
       `HOSTILES ${enemies}`,
     ].join("  ·  ");
 
-    if (!state.exit.revealed) this.objective.textContent = "Clear cargo blockages. Find the maintenance exit.";
+    const bossAlive = state.enemies.some((enemy) => enemy.type === "broodmass" && enemy.alive);
+    if (bossAlive) this.objective.textContent = "THE BROODMASS STIRS. Destroy it.";
+    else if (!state.exit.revealed) this.objective.textContent = "Clear cargo blockages. Find the maintenance exit.";
     else if (!state.exit.unlocked) this.objective.textContent = "Exit located. Destroy all hostiles.";
     else this.objective.textContent = "Exit unlocked. Reach the maintenance hatch.";
 

@@ -113,6 +113,7 @@ export type GameEvent =
   | { type: "powerup-collected"; powerUpId: number; powerUpType: PowerUpType; tile: TilePos }
   | { type: "powerup-destroyed"; powerUpId: number; powerUpType: PowerUpType; tile: TilePos }
   | { type: "punishers-spawned"; enemyIds: number[]; tile: TilePos }
+  | { type: "boss-spawned"; enemyIds: number[] }
   | { type: "exit-revealed"; tile: TilePos }
   | { type: "exit-unlocked"; tile: TilePos }
   | { type: "exit-locked"; tile: TilePos }
@@ -136,6 +137,7 @@ export interface SimulationState {
   powerups: PowerUpState[];
   exit: ExitState;
   pressureSpawned: boolean;
+  bossSpawned: boolean;
 }
 
 const CARDINAL_DIRECTIONS: readonly Vec2[] = Object.freeze([
@@ -167,6 +169,7 @@ export class GameSimulation {
   readonly state: SimulationState;
   private readonly rules: Ruleset;
   private readonly pressureSpawnDefs: readonly EnemySpawn[];
+  private readonly bossSpawnDefs: readonly EnemySpawn[];
   private rngState: number;
   private nextBombId = 1;
   private nextExplosionId = 1;
@@ -178,6 +181,9 @@ export class GameSimulation {
     this.grid = parseStaticGrid(map.layout);
     this.rngState = map.randomSeed >>> 0;
     this.pressureSpawnDefs = map.pressureSpawns;
+    // Broodmass entries in a solo map are boss spawn points, not initial
+    // population: the boss arrives once the deck is otherwise cleared.
+    this.bossSpawnDefs = map.enemySpawns.filter((spawn) => spawn.type === "broodmass");
 
     const softBlocks: Record<string, SoftBlockKind> = {};
     for (let y = 0; y < this.grid.height; y += 1) {
@@ -203,7 +209,7 @@ export class GameSimulation {
       softBlocks,
       bombs: [],
       explosions: [],
-      enemies: map.enemySpawns.map((spawn) => this.createEnemy(spawn)),
+      enemies: map.enemySpawns.filter((spawn) => spawn.type !== "broodmass").map((spawn) => this.createEnemy(spawn)),
       powerups: map.hiddenPowerups.map((spawn) => ({
         id: this.nextPowerUpId++,
         type: spawn.type,
@@ -216,6 +222,7 @@ export class GameSimulation {
         unlocked: false,
       },
       pressureSpawned: false,
+      bossSpawned: false,
     };
   }
 
@@ -232,6 +239,7 @@ export class GameSimulation {
     this.moveEnemies(events);
     this.applyEnemyContact(events);
     this.collectPowerups(events);
+    this.maybeSpawnBoss(events);
     this.updateExit(events);
     this.advanceExplosions();
     return events;
@@ -528,7 +536,10 @@ export class GameSimulation {
     for (const enemy of this.state.enemies) {
       if (!enemy.alive) continue;
       if (this.isAtTileCenter(enemy.position)) this.chooseEnemyDirection(enemy);
-      const speed = this.enemySpeed(enemy.type);
+      let speed = this.enemySpeed(enemy.type);
+      if (enemy.type === "crawler" && this.hasLineOfSightToPlayer(enemy)) {
+        speed *= this.rules.crawlerChaseSpeedMultiplier;
+      }
       const before = { ...enemy.position };
       this.moveCircle(
         enemy.position,
@@ -587,6 +598,26 @@ export class GameSimulation {
     });
   }
 
+  private hasLineOfSightToPlayer(enemy: EnemyState): boolean {
+    const player = this.state.player;
+    if (!player.alive) return false;
+    const enemyTile = tileOf(enemy.position);
+    const playerTile = tileOf(player.position);
+    if (enemyTile.x !== playerTile.x && enemyTile.y !== playerTile.y) return false;
+    const dx = Math.sign(playerTile.x - enemyTile.x);
+    const dy = Math.sign(playerTile.y - enemyTile.y);
+    let x = enemyTile.x + dx;
+    let y = enemyTile.y + dy;
+    while (x !== playerTile.x || y !== playerTile.y) {
+      const tile = { x, y };
+      if (tileAt(this.grid, tile) === "hard") return false;
+      if (this.state.softBlocks[tileKey(tile)]) return false;
+      x += dx;
+      y += dy;
+    }
+    return true;
+  }
+
   private chooseEnemyDirection(enemy: EnemyState, forceRedirect = false): void {
     const currentTile = tileOf(enemy.position);
     const open = CARDINAL_DIRECTIONS.filter((direction) => {
@@ -604,6 +635,20 @@ export class GameSimulation {
         open.some((candidate) => candidate.x === direction.x && candidate.y === direction.y),
       ) ?? open[0] ?? { x: 0, y: 0 };
       return;
+    }
+
+    if (enemy.type === "crawler" && this.hasLineOfSightToPlayer(enemy)) {
+      const enemyTile = tileOf(enemy.position);
+      const playerTile = tileOf(this.state.player.position);
+      const toward = {
+        x: Math.sign(playerTile.x - enemyTile.x),
+        y: Math.sign(playerTile.y - enemyTile.y),
+      };
+      const reachable = open.some((candidate) => candidate.x === toward.x && candidate.y === toward.y);
+      if ((toward.x !== 0 || toward.y !== 0) && reachable) {
+        enemy.direction = toward;
+        return;
+      }
     }
 
     const reverse = { x: -enemy.direction.x, y: -enemy.direction.y };
@@ -688,6 +733,21 @@ export class GameSimulation {
       powerUpType: powerup.type,
       tile: { ...powerup.tile },
     });
+  }
+
+  private maybeSpawnBoss(events: GameEvent[]): void {
+    if (this.state.bossSpawned || this.bossSpawnDefs.length === 0) return;
+    if (this.state.enemies.some((enemy) => enemy.alive && enemy.type !== "broodmass")) return;
+    this.state.bossSpawned = true;
+    const burningIds = this.state.explosions.map((explosion) => explosion.id);
+    const spawned: number[] = [];
+    for (const def of this.bossSpawnDefs) {
+      const enemy = this.createEnemy({ type: "broodmass", tile: this.nearestOpenTile(def.tile) });
+      enemy.hitExplosionIds.push(...burningIds);
+      this.state.enemies.push(enemy);
+      spawned.push(enemy.id);
+    }
+    events.push({ type: "boss-spawned", enemyIds: spawned });
   }
 
   private updateExit(events: GameEvent[]): void {

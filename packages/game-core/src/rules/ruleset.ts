@@ -15,6 +15,7 @@ export interface Ruleset {
   timeLimitSeconds: number;
   shamblerSpeedTilesPerSecond: number;
   crawlerSpeedTilesPerSecond: number;
+  crawlerChaseSpeedMultiplier: number;
   broodmassSpeedTilesPerSecond: number;
   broodmassHitPoints: number;
   slimeTrailLength: number;
@@ -41,6 +42,7 @@ export const CLASSIC_RULESET: Ruleset = Object.freeze({
   timeLimitSeconds: 420,
   shamblerSpeedTilesPerSecond: 1.15,
   crawlerSpeedTilesPerSecond: 1.55,
+  crawlerChaseSpeedMultiplier: 1.5,
   broodmassSpeedTilesPerSecond: 0.85,
   broodmassHitPoints: 3,
   slimeTrailLength: 2,

@@ -70,6 +70,8 @@ describe("slime explosion restraint", () => {
         ...OPEN_MAP,
         enemySpawns: [{ type, tile: { x: 5, y: 1 } }],
       });
+      // broodmass is a boss trigger and arrives on the first tick
+      if (type === "broodmass") sim.step(IDLE);
       const enemy = sim.state.enemies[0];
       if (!enemy) throw new Error("no enemy");
       sim.state.explosions.push({
