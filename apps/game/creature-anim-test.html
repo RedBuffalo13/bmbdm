@@ -47,12 +47,15 @@ let deathTriggered = false;
 function loop() {
   const elapsed = (performance.now() - startTime) / 1000;
   if (scenario === "move") {
-    // pace back and forth: constant lateral speed triggers the move state
+    // sim-faithful movement: positions step at the 30 Hz tick rate (they do NOT
+    // change on most render frames), direction reflects the current tick's travel
+    const tick = Math.floor(elapsed * 30);
     for (const enemy of enemies) {
       const baseX = enemy.id === 1 ? 2 : enemy.id === 2 ? 3.8 : 5.9;
-      const phase = elapsed * 1.2 + enemy.id;
-      enemy.position.x = baseX + Math.sin(phase) * 0.3;
-      enemy.direction.x = Math.cos(phase) >= 0 ? 1 : -1;
+      const cycle = (tick % 90) / 30; // 3-second period: 1.5s right, 1.5s left
+      const leg = cycle < 1.5 ? cycle : 3 - cycle;
+      enemy.position.x = baseX + leg * 0.6;
+      enemy.direction.x = cycle < 1.5 ? 1 : -1;
     }
   }
   if (scenario === "death" && frame >= 20 && !deathTriggered) {
@@ -66,6 +69,7 @@ function loop() {
   else window.__animDone = true;
 }
 loop();
+window.__rendererRef = renderer;
 window.__animReady = true;
 window.__probe = () => {
   const out = [];

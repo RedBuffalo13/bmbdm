@@ -1021,7 +1021,7 @@ export class ReactorRenderer {
 
   private static readonly CORPSE_LINGER_MS = 1800;
   private enemyDeathTimestamps = new Map<number, number>();
-  private enemyMotionMemory = new Map<number, { x: number; y: number; timeMs: number; moving: boolean }>();
+  private enemyMotionMemory = new Map<number, { moving: boolean }>();
   private lastEnemySyncMs: number | null = null;
 
   private syncEnemies(state: RendererWorldState): void {
@@ -1075,7 +1075,7 @@ export class ReactorRenderer {
         group = this.createEnemyGroup(enemy.type);
         this.enemyGroups.set(enemy.id, group);
         this.scene.add(group);
-        this.enemyMotionMemory.set(enemy.id, { x: enemy.position.x, y: enemy.position.y, timeMs: nowMs, moving: false });
+        this.enemyMotionMemory.set(enemy.id, { moving: false });
       }
       group.position.set(
         logicalToWorldX(enemy.position.x),
@@ -1091,18 +1091,15 @@ export class ReactorRenderer {
         } else {
           const memory = this.enemyMotionMemory.get(enemy.id);
           if (memory) {
-            const elapsed = Math.max(1, nowMs - memory.timeMs) / 1000;
-            const speed = Math.hypot(enemy.position.x - memory.x, enemy.position.y - memory.y) / elapsed;
-            const moving = speed > 0.08;
-            if (moving !== memory.moving || memory.timeMs === nowMs) {
+            const moving = enemy.direction.x !== 0 || enemy.direction.y !== 0;
+            if (moving !== memory.moving) {
               instance.setAnimState(moving ? "move" : "idle");
+              if (moving) {
+                const typeSpeed = enemy.type === "crawler" ? 1.55 : enemy.type === "broodmass" ? 0.85 : 1.15;
+                instance.setMoveRate(typeSpeed / 1.15);
+              }
               memory.moving = moving;
             }
-            const referenceSpeed = enemy.type === "crawler" ? 1.55 : enemy.type === "broodmass" ? 0.85 : 1.15;
-            if (moving) instance.setMoveRate(speed / referenceSpeed);
-            memory.x = enemy.position.x;
-            memory.y = enemy.position.y;
-            memory.timeMs = nowMs;
           }
         }
         instance.mixer.update(dtSeconds);
