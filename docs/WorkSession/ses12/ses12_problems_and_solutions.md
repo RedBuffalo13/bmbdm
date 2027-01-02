@@ -73,3 +73,32 @@ the ses10 lesson — backticks are command substitution even inside quoted
 heredoc delimiters in some shells here. Reinforced rule: patch scripts are
 written as files with the write tool, never heredoc'd; files to be patched are
 normalized to LF first because the write tool emits CRLF on Windows.
+
+## P9. Move animation frozen by crossfade flip-flop (found by user on prod)
+
+User report: FPS fine, idle animation plays, but moving monsters glide in a
+completely frozen pose. Root cause chain: the sim ticks at 30 Hz while render
+frames run at 144 Hz, so per-frame finite-difference speed is zero on most
+render frames — the moving flag flip-flopped several times per second, and
+every flip restarted a crossfade whose `reset()` pinned both clips at time
+zero. Two amplifier failures: the speed on tick frames was also garbage
+(0.038 tiles in one render frame = 5.5x overestimate), and the verification
+harness moved enemies continuously per-frame, so it could never reproduce the
+stepping reality of the actual game. Solution: the sim exposes the exact
+signal — enemies move at constant type speed and `direction` zeroes when
+stopped — so the entire measurement scaffold was deleted in favor of
+direction-driven state plus per-type constant playback rates (the speeds are
+constants, making measured rates a roundabout way to compute 1.0). Harness
+now steps positions at 30 Hz. Verification: move actions hold weight 1.0 with
+advancing time under stepped movement, gait poses visibly differ across
+frames. Lesson: animation state machines driven by derived numeric signals
+need noise analysis at the actual data rate, and harness fidelity means
+matching the production data cadence, not just the data shape.
+
+## P10. Split-deploy stale archive (caught by hash check)
+
+The P7 workaround created its own trap: running `py scripts/deploy-upload.py`
+alone uploads the existing archive in tmp/deploy — built before the fix — so
+the first "successful" fix deploy actually re-deployed the pre-fix bundle.
+Caught by the post-deploy bundle-hash comparison against local dist. Correct
+sequence: `node scripts/package-deployment.mjs && py scripts/deploy-upload.py`.
