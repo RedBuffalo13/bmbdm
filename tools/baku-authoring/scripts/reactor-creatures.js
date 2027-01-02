@@ -502,7 +502,7 @@ function buildSimpleCreature(root) {
     organicIco("SimpleCrownLobe", flesh, root, [0.04, -0.05, 0.96], [0.28, 0.27, 0.28], 5.3, 3, 0.24),
     organicIco("SimpleRearLobe", flesh, root, [0.02, -0.3, 0.47], [0.31, 0.25, 0.31], 6.4, 3, 0.22),
   ];
-  remeshJoined(masses, 0.022);
+  remeshJoined(masses, 0.033);
 
   sphere("SimpleMouthCavity", mouth, root, [0.025, 0.43, 0.57], [0.22, 0.042, 0.105], 16, 8);
   sphere("SimpleUpperLip", fleshWet, root, [0.015, 0.412, 0.66], [0.23, 0.036, 0.045], 14, 7);
@@ -587,7 +587,7 @@ function buildSlimeCreature(root) {
     organicIco("SlimeRaisedBlister", slime, root, [-0.17, 0.04, 0.43], [0.18, 0.22, 0.15], 15.8, 3, 0.3),
     organicIco("SlimeDarkBlister", slime, root, [0.22, -0.18, 0.36], [0.15, 0.18, 0.12], 16.9, 3, 0.32),
   ];
-  remeshJoined(masses, 0.02);
+  remeshJoined(masses, 0.03);
 
   for (const spec of [
     [-0.15, 0.47, 0.35, 0.052],
@@ -654,7 +654,7 @@ function buildBroodmassCreature(root) {
     organicIco("BroodCrownMass", fleshDark, root, [0.02, -0.08, 1.25], [0.42, 0.4, 0.36], 23.4, 3, 0.24),
     organicIco("BroodRearMass", fleshDark, root, [0, -0.43, 0.65], [0.46, 0.33, 0.48], 24.5, 3, 0.24),
   ];
-  remeshJoined(masses, 0.024);
+  remeshJoined(masses, 0.036);
 
   sphere("BroodBirthSlit", mouth, root, [0, 0.54, 0.58], [0.31, 0.05, 0.14], 18, 9);
   sphere("BroodBirthGlow", eggGlow, root, [0, 0.57, 0.58], [0.19, 0.026, 0.065], 14, 7);
