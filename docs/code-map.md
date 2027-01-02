@@ -37,11 +37,11 @@
 | `apps/game/src/net/chat-socket.ts` | browser chat WebSocket client for the app-level `/chat` channel with scope switching | net-protocol chat types, DOM WebSocket |
 | `apps/game/src/net/snapshot-interpolator.ts` | interpolation of remote players/monsters between authoritative snapshots | net-protocol state types |
 | `apps/game/src/net/local-motion-predictor.ts` | presentation-only local movement prediction/reconciliation smoothing | game-core grid movement/collision helpers |
-| `apps/game/src/render/reactor-renderer.ts` | Three.js reactor scene, first-person camera, instanced hard blocks, wall rib/panel module overlay, owned fallback geometry, bomb/blast/enemy/powerup (GLB props with fallback)/exit-hatch (GLB with state lamps) presentation, slime-trail/slime-bomb/slime-explosion fluorescent presentation, reactor-prop/creature, phase-aware player-suit synchronization and local first-person visual suit offset | Three.js, game-core grid helpers, procedural textures |
+| `apps/game/src/render/reactor-renderer.ts` | Three.js reactor scene, first-person camera, instanced hard blocks and soft-block prop buckets, wall rib/panel module overlay, owned fallback geometry, bomb/blast/enemy (skinned-mixer corpses)/powerup (GLB props with fallback)/exit-hatch (GLB with state lamps) presentation, slime-trail/slime-bomb/slime-explosion fluorescent presentation, reactor-prop/creature, phase-aware player-suit synchronization and local first-person visual suit offset | Three.js, game-core grid helpers, procedural textures |
 | `apps/game/src/render/player-suit-model.ts` | jointed procedural fallback player-suit builder and shared procedural locomotion/idle animation contract | Three.js |
 | `apps/game/src/render/player-suit-glb.ts` | skinned GLB suit loader, bone/material validation, SkeletonUtils instantiation, shared immutable geometry, per-instance materials/skeleton unification and per-slot recoloring | Three.js GLTFLoader |
-| `apps/game/src/render/reactor-props-glb.ts` | GLB reactor-prop loader/factory, contract validation, shared-template geometry ownership and material overrides | Three.js GLTFLoader |
-| `apps/game/src/render/reactor-creatures-glb.ts` | GLB creature loader/factory, contract validation, emissive readability tuning, corridor-scale normalization and shared-template geometry ownership | Three.js GLTFLoader |
+| `apps/game/src/render/reactor-props-glb.ts` | GLB reactor-prop loader/factory, contract validation, shared-template geometry ownership, material overrides and per-part block extraction for instanced rendering | Three.js GLTFLoader |
+| `apps/game/src/render/reactor-creatures-glb.ts` | GLB creature loader/factory, contract validation, SkeletonUtils instancing, per-instance AnimationMixer with idle/move/death state machine and move-rate scaling, emissive readability tuning, corridor-scale normalization | Three.js GLTFLoader, SkeletonUtils |
 | `apps/game/src/render/slime-trail-mesh.ts` | deterministic hashed slime-puddle mesh builder for monster slime trails | Three.js, world transform |
 | `apps/game/src/render/procedural-textures.ts` | deterministic canvas-generated floor/ceiling/hard-wall/cargo/organic/plasma-blast textures plus powerup pictogram sprites | browser Canvas API, Three.js textures |
 | `apps/game/src/audio/audio-director.ts` | WebAudio reactor ambience, bomb pulses, explosion/event sounds and proximity enemy tones | game-core/net events/state, Web Audio API |
@@ -51,6 +51,9 @@
 | `apps/game/src/world/transform.ts` | tile-to-world scale and eye height constants | none |
 | `apps/game/src/styles.css` | fullscreen canvas, menu and horror HUD styling | none |
 | `apps/game/props-visual-test.html` | visual verification harness driving the real ReactorRenderer with a hand-built state, URL-parameterized | dev-only page, not linked |
+| `apps/game/creature-anim-test.html` | frame-driven creature-animation verification harness (spawn/kill scenarios) | dev-only page, not linked |
+| `apps/game/creature-pose-test.html` | freeze-time pose viewer verifying clip content via mixer.setTime | dev-only page, not linked |
+| `apps/game/blocks-visual-test.html` | soft-block instancing verification harness with draw-call stats | dev-only page, not linked |
 | `apps/game/vite.config.ts` | Vite aliases, curated `assets/generated/runtime` public directory and watcher exclusion for replaceable runtime GLBs | Vite |
 
 ## Authoritative server — `apps/server`

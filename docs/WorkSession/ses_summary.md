@@ -511,3 +511,24 @@ Closed successfully. Three commits (0b623cc, 740436a, 5e22174), CI green, produc
 ### Next starting point
 
 M7 playtest (checklist ready, user organizes 2-4 players) — it double-duties as FPS baseline source via automatic perf-reports; M5 creature animation stays gated until that data exists. FPS automation is impossible on this machine (rAF throttled in all harnesses, control-measured); load facts known: ~300-400 draw calls, ~500-560k tris solo.
+
+## ses12 — megaplan M5: skeletal creature animation, soft-block instancing, pipeline limits experiment
+
+### Scope
+
+Megaplan M5 (creature skeletal animation, user-chosen path A — full Baku-authored rigging + clips as a pipeline-limits experiment), perf-audit top item (soft-block instancing), documentation maintenance round, deploy + production verification.
+
+### Result
+
+Closed successfully. Three commits (2601e49, 4e03e4d, 87434ed) pushed, production deployed and verified byte-exact (bundle hash + creature GLB match, health v5). Backup /opt/bmbdm-prev-20270102-142000. Nine programmatic animation clips (idle/move/death x 3 creatures) authored in the Baku pipeline and playing through a runtime AnimationMixer state machine with corpse persistence; CPU cost ~4.5% of frame budget worst-case, inside the 10% acceptance envelope. Soft blocks instanced: 52 draw calls vs ~360 legacy in the 48-block harness scene. Six pipeline limits discovered and documented (native exporter never emits animation, quaternion-mode silent no-op, bone-local axes, StructRNA invalidation, NLA-stash multi-clip path, pnpm-wrapper SSH failure).
+
+### Main session files
+
+- `docs/WorkSession/ses12/ses12_overview.md`
+- `docs/WorkSession/ses12/ses12_changes_list.md`
+- `docs/WorkSession/ses12/ses12_problems_and_solutions.md`
+- `docs/WorkSession/ses12/ses12_report.md`
+
+### Next starting point
+
+M7 playtest (user organizes 2-4 players, checklist ready since ses11) — verdicts on body blocking, bomb readability, death clarity, kick balance plus automatic perf telemetry. M5 closing measurement: user F3 on the same scene for the <=10% confirmation. Deferred: creature triangle density re-authoring (own phase), shadow-map resolution tradeoff (user call), advanced enemy behaviors (design space, needs user direction). Classic-rules backlog corrected — exit penalty and powerup destruction implemented since the initial commit.
