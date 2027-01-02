@@ -219,11 +219,21 @@ export class ReactorRenderer {
     disposeObject(this.scene);
     this.scene.clear();
     this.softMeshes.clear();
+    this.trackedSoftKeys.clear();
+    if (this.blockBuckets) {
+      for (const bucket of this.blockBuckets) bucket.mesh.dispose();
+      this.blockBuckets = null;
+      this.blockBucketCapacity = 0;
+    }
     this.bombGroups.clear();
     this.blastGroups.clear();
     this.blastKeys.clear();
     this.explosionGroups.clear();
     this.enemyGroups.clear();
+    this.trailGroups.clear();
+    this.trailSignatures.clear();
+    this.enemyHitMemory.clear();
+    this.enemyHitFlashes.clear();
     this.powerupMeshes.clear();
     this.exitGroup = null;
     this.scene.background = new THREE.Color(0x030507);
@@ -844,6 +854,7 @@ export class ReactorRenderer {
           const material = overrides[part.materialName];
           if (!material) continue;
           const mesh = new THREE.InstancedMesh(part.geometry, material, capacity);
+          mesh.userData.sharedPropGeometry = true;
           mesh.castShadow = true;
           mesh.receiveShadow = true;
           mesh.frustumCulled = false;
