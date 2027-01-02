@@ -1,0 +1,72 @@
+<!doctype html>
+<html>
+<body style="background:#000;margin:0">
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
+
+// minimal pose viewer: one creature, one clip, frozen at ?t= seconds.
+// decisive visual verification of clip content without game-loop timing noise.
+const params = new URLSearchParams(location.search);
+const creatureName = params.get("creature") ?? "CreatureSimple";
+const clipName = params.get("clip") ?? "SimpleDeath";
+const freezeT = Number(params.get("t") ?? "0.7");
+
+const gltf = await new GLTFLoader().loadAsync("/reactor-creatures.glb");
+const template = gltf.scene.getObjectByName(creatureName);
+const instance = cloneSkinned(template);
+// mirror the runtime factory contract: template offsets/scales in the
+// authoring scene are reset per-instance
+const scaleFor = { CreatureSimple: 0.82, CreatureSlime: 0.68, CreatureBroodmass: 1.05 };
+instance.position.set(0, 0, 0);
+instance.scale.setScalar(scaleFor[creatureName] ?? 1);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a1d24);
+scene.add(instance);
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const key = new THREE.DirectionalLight(0xffffff, 1.6);
+key.position.set(3, 5, 4);
+scene.add(key);
+const fill = new THREE.DirectionalLight(0x88aaff, 0.5);
+fill.position.set(-3, 2, -2);
+scene.add(fill);
+
+// floor for spatial reference
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(8, 8),
+  new THREE.MeshStandardMaterial({ color: 0x2a2e38, roughness: 0.9 }),
+);
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+
+const clip = gltf.animations.find((c) => c.name === clipName);
+const mixer = new THREE.AnimationMixer(instance);
+const action = mixer.clipAction(clip);
+action.setLoop(THREE.LoopOnce, 1);
+action.clampWhenFinished = true;
+action.play();
+mixer.setTime(Math.min(freezeT, clip.duration - 0.001));
+
+const camera = new THREE.PerspectiveCamera(45, 1.6, 0.05, 100);
+camera.position.set(2.6, 1.7, 3.2);
+camera.lookAt(0, 0.35, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(1280, 800);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+let frames = 0;
+function loop() {
+  scene.updateMatrixWorld(true);
+  renderer.render(scene, camera);
+  frames += 1;
+  if (frames < 12) requestAnimationFrame(loop);
+  else window.__poseReady = true;
+}
+loop();
+</script>
+</body>
+</html>

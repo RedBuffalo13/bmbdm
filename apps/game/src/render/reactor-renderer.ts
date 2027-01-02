@@ -30,7 +30,7 @@ import {
 } from "./player-suit-model.js";
 import { applyReactorPropMaterials, type ReactorPropFactory } from "./reactor-props-glb.js";
 import { buildSlimeTrailGeometry } from "./slime-trail-mesh.js";
-import type { ReactorCreatureFactory } from "./reactor-creatures-glb.js";
+import type { ReactorCreatureFactory, ReactorCreatureInstance } from "./reactor-creatures-glb.js";
 
 export type PlayerSuitFactory = (accentColor: number, options: PlayerSuitOptions) => PlayerSuitModel;
 
@@ -939,25 +939,63 @@ export class ReactorRenderer {
     }
   }
 
+  private static readonly CORPSE_LINGER_MS = 1800;
+  private enemyDeathTimestamps = new Map<number, number>();
+  private enemyMotionMemory = new Map<number, { x: number; y: number; timeMs: number; moving: boolean }>();
+  private lastEnemySyncMs: number | null = null;
+
   private syncEnemies(state: RendererWorldState): void {
-    const slimePulse = performance.now() * 0.0026;
+    const nowMs = performance.now();
+    const dtSeconds = this.lastEnemySyncMs === null ? 0.016 : Math.min(0.25, Math.max(0.001, (nowMs - this.lastEnemySyncMs) / 1000));
+    this.lastEnemySyncMs = nowMs;
+    const slimePulse = nowMs * 0.0026;
     this.materials.slimeTrailGlow.opacity = 0.44 + Math.sin(slimePulse) * 0.1 + Math.sin(slimePulse * 2.71) * 0.05;
     this.materials.slimeTrailBody.emissiveIntensity = 0.52 + Math.sin(slimePulse * 1.37) * 0.14;
-    const active = new Set(state.enemies.filter((enemy) => enemy.alive !== false).map((enemy) => enemy.id));
+
+    // freshly dead enemies keep rendering until their death clip plus a short
+    // corpse linger elapses; state.enemies never drops entries, so the alive
+    // transition is the death signal.
+    const corpseExpiry = new Map<number, number>();
+    for (const enemy of state.enemies) {
+      if (enemy.alive !== false) continue;
+      if (!this.enemyGroups.has(enemy.id)) continue;
+      if (!this.enemyDeathTimestamps.has(enemy.id)) this.enemyDeathTimestamps.set(enemy.id, nowMs);
+    }
+    const active = new Set<number>();
+    for (const enemy of state.enemies) {
+      if (enemy.alive !== false) {
+        active.add(enemy.id);
+        continue;
+      }
+      const group = this.enemyGroups.get(enemy.id);
+      if (!group) continue;
+      const instance = group.userData.creatureInstance as ReactorCreatureInstance | undefined;
+      const deathStart = this.enemyDeathTimestamps.get(enemy.id) ?? nowMs;
+      const clipMs = (instance?.deathClipSeconds ?? 0) * 1000;
+      const expiry = deathStart + clipMs + ReactorRenderer.CORPSE_LINGER_MS;
+      if (nowMs < expiry) {
+        active.add(enemy.id);
+        corpseExpiry.set(enemy.id, expiry);
+      }
+    }
     for (const [id, group] of this.enemyGroups) {
       if (active.has(id)) continue;
       this.scene.remove(group);
       disposeObject(group);
       this.enemyGroups.delete(id);
+      this.enemyDeathTimestamps.delete(id);
+      this.enemyMotionMemory.delete(id);
     }
 
     for (const enemy of state.enemies) {
-      if (enemy.alive === false) continue;
+      const isAlive = enemy.alive !== false;
+      if (!isAlive && corpseExpiry.get(enemy.id) === undefined) continue;
       let group = this.enemyGroups.get(enemy.id);
       if (!group) {
         group = this.createEnemyGroup(enemy.type);
         this.enemyGroups.set(enemy.id, group);
         this.scene.add(group);
+        this.enemyMotionMemory.set(enemy.id, { x: enemy.position.x, y: enemy.position.y, timeMs: nowMs, moving: false });
       }
       group.position.set(
         logicalToWorldX(enemy.position.x),
@@ -965,6 +1003,30 @@ export class ReactorRenderer {
         logicalToWorldZ(enemy.position.y),
       );
       group.rotation.y = Math.atan2(-enemy.direction.x, -enemy.direction.y);
+
+      const instance = group.userData.creatureInstance as ReactorCreatureInstance | undefined;
+      if (instance?.mixer) {
+        if (!isAlive) {
+          instance.setAnimState("death");
+        } else {
+          const memory = this.enemyMotionMemory.get(enemy.id);
+          if (memory) {
+            const elapsed = Math.max(1, nowMs - memory.timeMs) / 1000;
+            const speed = Math.hypot(enemy.position.x - memory.x, enemy.position.y - memory.y) / elapsed;
+            const moving = speed > 0.08;
+            if (moving !== memory.moving || memory.timeMs === nowMs) {
+              instance.setAnimState(moving ? "move" : "idle");
+              memory.moving = moving;
+            }
+            const referenceSpeed = enemy.type === "crawler" ? 1.55 : enemy.type === "broodmass" ? 0.85 : 1.15;
+            if (moving) instance.setMoveRate(speed / referenceSpeed);
+            memory.x = enemy.position.x;
+            memory.y = enemy.position.y;
+            memory.timeMs = nowMs;
+          }
+        }
+        instance.mixer.update(dtSeconds);
+      }
       const baseScale = enemy.type === "broodmass" && group.userData.glbCreature !== true ? 1.45 : 1;
       let hitPulse = 1;
       const previousHits = this.enemyHitMemory.get(enemy.id) ?? enemy.hitsTaken ?? 0;
@@ -978,14 +1040,20 @@ export class ReactorRenderer {
         else this.enemyHitFlashes.delete(enemy.id);
       }
       if (group.userData.glbCreature === true) {
-        const phase = performance.now() * 0.003 + enemy.id * 1.73;
-        const amplitude = enemy.type === "crawler" ? 0.028 : 0.018;
-        group.scale.set(
-          (1 + Math.sin(phase) * amplitude) * hitPulse,
-          (1 + Math.cos(phase * 1.31) * amplitude * 0.8) * hitPulse,
-          (1 + Math.sin(phase * 0.83) * amplitude) * hitPulse,
-        );
-        group.rotation.z = Math.sin(phase * 0.7) * 0.018;
+        if (instance?.mixer) {
+          // skeletal clips carry idle breathing/movement; the group keeps only the hit flash
+          group.scale.setScalar(hitPulse);
+          group.rotation.z = 0;
+        } else {
+          const phase = performance.now() * 0.003 + enemy.id * 1.73;
+          const amplitude = enemy.type === "crawler" ? 0.028 : 0.018;
+          group.scale.set(
+            (1 + Math.sin(phase) * amplitude) * hitPulse,
+            (1 + Math.cos(phase * 1.31) * amplitude * 0.8) * hitPulse,
+            (1 + Math.sin(phase * 0.83) * amplitude) * hitPulse,
+          );
+          group.rotation.z = Math.sin(phase * 0.7) * 0.018;
+        }
       } else if (hitPulse !== 1 || baseScale !== 1) {
         group.scale.setScalar(baseScale * hitPulse);
       }
@@ -1000,6 +1068,8 @@ export class ReactorRenderer {
       this.trailSignatures.delete(id);
       this.enemyHitMemory.delete(id);
       this.enemyHitFlashes.delete(id);
+      this.enemyDeathTimestamps.delete(id);
+      this.enemyMotionMemory.delete(id);
     }
   }
 
@@ -1034,10 +1104,11 @@ export class ReactorRenderer {
   }
 
   private createEnemyGroup(type: EnemyType): THREE.Group {
-    const glbCreature = this.creatureFactory?.createCreature(type);
-    if (glbCreature) {
-      glbCreature.userData.glbCreature = true;
-      return glbCreature;
+    const instance = this.creatureFactory?.createCreature(type);
+    if (instance) {
+      instance.group.userData.glbCreature = true;
+      instance.group.userData.creatureInstance = instance;
+      return instance.group;
     }
 
     const group = new THREE.Group();

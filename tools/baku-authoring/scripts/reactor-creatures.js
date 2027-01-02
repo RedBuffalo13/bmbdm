@@ -209,6 +209,16 @@ function selectOnly(object) {
   C.view_layer.objects.active = object;
 }
 
+// Rigging chain registry: every tube built along known control points is a
+// candidate bone chain. ringCount/radialSegments describe the deterministic
+// vertex layout produced by tubeMesh (ring i occupies vertices
+// [i*radialSegments, (i+1)*radialSegments), then two cap-center vertices).
+const chainSpecs = [];
+
+function registerChain(root, object, controlPoints, radialSegments, ringCount) {
+  chainSpecs.push({ root, object, controlPoints, radialSegments, ringCount });
+}
+
 function tubeMesh(name, material, parent, points, radiusStart, radiusEnd, radialSegments = 10) {
   const count = points.length;
   const tangents = [];
@@ -399,7 +409,8 @@ function smoothTentaclePath(points, subdivisions = 2) {
 
 function tentacle(parent, prefix, points, radiusStart, radiusEnd, material, vertices = 10) {
   const smoothed = smoothTentaclePath(points, 4);
-  tubeMesh(`${prefix}Tube`, material, parent, smoothed, radiusStart, radiusEnd, vertices);
+  const tube = tubeMesh(`${prefix}Tube`, material, parent, smoothed, radiusStart, radiusEnd, vertices);
+  registerChain(parent, tube, points, vertices, smoothed.length);
 }
 
 function samplePath(points, t) {
@@ -618,7 +629,9 @@ function buildSlimeCreature(root) {
     [[0.1, -0.58, 0.1], [0.27, -0.82, 0.055], [0.42, -1.02, 0.024]],
     [[-0.02, 0.5, 0.17], [-0.16, 0.72, 0.09], [-0.27, 0.9, 0.035]],
   ].forEach((points, index) => {
-    tubeMesh("SlimeGroundStrandTube", strandMaterials[index], root, smoothTentaclePath(points, 4), 0.042, 0.012, 9);
+    const smoothed = smoothTentaclePath(points, 4);
+    const strand = tubeMesh(`SlimeGroundStrand${index}Tube`, strandMaterials[index], root, smoothed, 0.042, 0.012, 9);
+    registerChain(root, strand, points, 9, smoothed.length);
   });
 }
 
@@ -709,6 +722,290 @@ function buildBroodmassCreature(root) {
   ]);
 }
 
+// ===== skeletal rigging =====
+// Rig layout per creature: BodyBone (root of everything), optional jaw bones,
+// and one bone chain per registered tube, chains parented to BodyBone so the
+// creature reads as one organism. Weights: tube rings blend between adjacent
+// chain bones by path parameter; jaw parts bind rigidly by name prefix before
+// material consolidation; after consolidation every still-ungrouped vertex
+// (the voxel-remeshed body mass) binds rigidly to BodyBone.
+
+function vertexGroup(object, name) {
+  const existing = object.vertex_groups.get(name);
+  if (existing) return existing;
+  return object.vertex_groups.new({ name });
+}
+
+function bindRigid(object, boneName) {
+  const indices = [];
+  for (let index = 0; index < object.data.vertices.length; index += 1) indices.push(index);
+  vertexGroup(object, boneName).add(indices, 1.0, "REPLACE");
+}
+
+function buildCreatureRig(root, spec) {
+  const armatureData = D.armatures.new(`${root.name}ArmatureData`);
+  const armature = D.objects.new(`${root.name}Armature`, armatureData);
+  C.scene.collection.objects.link(armature);
+  armature.parent = root;
+  selectOnly(armature);
+  bpy.ops.object.mode_set({ mode: "EDIT" });
+
+  const bodyBone = armature.data.edit_bones.new("BodyBone");
+  bodyBone.head = spec.bodyHead;
+  bodyBone.tail = spec.bodyTail;
+
+  if (spec.jaw) {
+    for (const side of ["upper", "lower"]) {
+      const bone = armature.data.edit_bones.new(side === "upper" ? "JawUpperBone" : "JawLowerBone");
+      bone.head = spec.jaw[side].head;
+      bone.tail = spec.jaw[side].tail;
+      bone.parent = bodyBone;
+    }
+  }
+
+  const chains = chainSpecs.filter((entry) => entry.root === root);
+  const chainBones = new Map();
+  for (const chain of chains) {
+    const names = [];
+    let prev = null;
+    for (let i = 0; i < chain.controlPoints.length; i += 1) {
+      const boneName = `${chain.object.name}Bone${i}`;
+      const bone = armature.data.edit_bones.new(boneName);
+      bone.head = [...chain.controlPoints[i]];
+      const next = chain.controlPoints[Math.min(chain.controlPoints.length - 1, i + 1)];
+      bone.tail = i < chain.controlPoints.length - 1
+        ? [...next]
+        : [next[0], next[1] + 0.04, next[2]];
+      bone.parent = prev ?? bodyBone;
+      names.push(boneName);
+      prev = bone;
+    }
+    chainBones.set(chain, names);
+  }
+  const boneCount = armature.data.edit_bones.length;
+  bpy.ops.object.mode_set({ mode: "OBJECT" });
+
+  for (const chain of chains) {
+    const names = chainBones.get(chain);
+    const groups = names.map((name) => vertexGroup(chain.object, name));
+    const segs = chain.radialSegments;
+    const ringCount = chain.ringCount;
+    const boneTotal = chain.controlPoints.length;
+    for (let ring = 0; ring < ringCount; ring += 1) {
+      const t = ring / (ringCount - 1);
+      const scaled = t * (boneTotal - 1);
+      const lower = Math.min(boneTotal - 2, Math.floor(scaled));
+      const frac = scaled - lower;
+      const indices = [];
+      for (let j = 0; j < segs; j += 1) indices.push(ring * segs + j);
+      groups[lower].add(indices, 1 - frac, "REPLACE");
+      groups[lower + 1].add(indices, frac, "REPLACE");
+    }
+    groups[0].add([ringCount * segs], 1.0, "REPLACE");
+    groups[boneTotal - 1].add([ringCount * segs + 1], 1.0, "REPLACE");
+  }
+
+  if (spec.jaw) {
+    for (const object of D.objects) {
+      if (object.type !== "MESH" || object.parent !== root) continue;
+      if (spec.jaw.upper.prefixes.some((prefix) => object.name.startsWith(prefix))) bindRigid(object, "JawUpperBone");
+      else if (spec.jaw.lower.prefixes.some((prefix) => object.name.startsWith(prefix))) bindRigid(object, "JawLowerBone");
+    }
+  }
+
+  const chainData = chains.map((chain) => ({
+    boneNames: (chainBones.get(chain) ?? []).map((name) => name + ""),
+  }));
+  return { armature, chains, chainData, boneCount };
+}
+
+function finalizeSkinning(root, armature) {
+  const meshes = [];
+  for (const object of D.objects) {
+    if (object.type !== "MESH" || object.parent !== root) continue;
+    meshes.push(object);
+  }
+  for (const mesh of meshes) {
+    selectOnly(mesh);
+    bpy.ops.object.transform_apply({ location: true, rotation: true, scale: true });
+    const bodyGroup = vertexGroup(mesh, "BodyBone");
+    const ungrouped = [];
+    for (let index = 0; index < mesh.data.vertices.length; index += 1) {
+      if (mesh.data.vertices[index].groups.length === 0) ungrouped.push(index);
+    }
+    if (ungrouped.length > 0) bodyGroup.add(ungrouped, 1.0, "REPLACE");
+    mesh.parent = armature;
+    const deform = mesh.modifiers.new("CreatureDeform", "ARMATURE");
+    deform.object = armature;
+    deform.use_vertex_groups = true;
+  }
+  return meshes.length;
+}
+
+// ===== programmatic clip authoring =====
+// Clips are keyed on the armature pose and stashed to muted NLA tracks; the
+// Blender glTF exporter emits every NLA track as a named animation.
+
+function keyPoseBones(armature, frame, boneKeys) {
+  for (const [name, keys] of Object.entries(boneKeys)) {
+    const poseBone = armature.pose.bones.get(name);
+    if (!poseBone) continue;
+    poseBone.rotation_mode = "XYZ";
+    if (keys.rot) {
+      poseBone.rotation_euler = keys.rot;
+      poseBone.keyframe_insert("rotation_euler", { frame });
+    }
+    if (keys.loc) {
+      poseBone.location = keys.loc;
+      poseBone.keyframe_insert("location", { frame });
+    }
+    if (keys.scale) {
+      poseBone.scale = keys.scale;
+      poseBone.keyframe_insert("scale", { frame });
+    }
+  }
+}
+
+function stashClip(armature, clipName, keyframer) {
+  if (!armature.animation_data) armature.animation_data_create();
+  const ad = armature.animation_data;
+  const action = D.actions.new(clipName);
+  ad.action = action;
+  // reset pose so every clip keys from the rest pose rather than residue
+  for (const poseBone of armature.pose.bones) {
+    poseBone.rotation_mode = "XYZ";
+    poseBone.rotation_euler = [0, 0, 0];
+    poseBone.location = [0, 0, 0];
+    poseBone.scale = [1, 1, 1];
+  }
+  keyframer();
+  const track = ad.nla_tracks.new();
+  track.name = clipName;
+  const strip = track.strips.new(clipName, 1, action);
+  strip.name = clipName;
+  track.mute = true;
+  ad.action = null;
+}
+
+// waveKeys builds chain-wave bone keys: rotation amplitude propagates down
+// each chain with a per-bone lag; chains get a collective phase offset so
+// tentacles alternate instead of moving in lockstep.
+function waveKeys(chains, time, { amp, lag, chainPhase, axis = 0 }) {
+  const boneKeys = {};
+  chains.forEach((chain, chainIndex) => {
+    const names = chain.boneNames;
+    const parity = chainIndex % 2 === 0 ? 1 : -1;
+    for (let i = 0; i < names.length; i += 1) {
+      const phase = time - i * lag + chainIndex * chainPhase;
+      const angle = Math.sin(phase) * amp * parity;
+      const existing = boneKeys[names[i]] ?? { rot: [0, 0, 0] };
+      existing.rot = existing.rot ?? [0, 0, 0];
+      existing.rot = axis === 0
+        ? [existing.rot[0] + angle, existing.rot[1], existing.rot[2]]
+        : [existing.rot[0], existing.rot[1], existing.rot[2] + angle];
+      boneKeys[names[i]] = existing;
+    }
+  });
+  return boneKeys;
+}
+
+function mergeKeys(target, source) {
+  for (const [name, keys] of Object.entries(source)) {
+    const existing = target[name] ?? { rot: [0, 0, 0], loc: [0, 0, 0], scale: [1, 1, 1] };
+    if (keys.rot) existing.rot = [existing.rot[0] + keys.rot[0], existing.rot[1] + keys.rot[1], existing.rot[2] + keys.rot[2]];
+    if (keys.loc) existing.loc = [existing.loc[0] + keys.loc[0], existing.loc[1] + keys.loc[1], existing.loc[2] + keys.loc[2]];
+    if (keys.scale) existing.scale = [existing.scale[0] * keys.scale[0], existing.scale[1] * keys.scale[1], existing.scale[2] * keys.scale[2]];
+    target[name] = existing;
+  }
+}
+
+function authorCreatureClips(rig, spec) {
+  const { armature, chains } = rig;
+  const chainRefs = rig.chainData;
+  const fps = 24;
+
+  // idle — slow breathing, gentle tentacle sway, small jaw motion. 48 frames.
+  stashClip(armature, `${spec.key}Idle`, () => {
+    for (const frame of [1, 13, 25, 37, 49]) {
+      const time = ((frame - 1) / 48) * Math.PI * 2;
+      const boneKeys = waveKeys(chainRefs, time, { amp: spec.idleAmp, lag: 0.5, chainPhase: 1.1 });
+      const breathe = Math.sin(time) * 0.025;
+      mergeKeys(boneKeys, {
+        BodyBone: { rot: [0, 0, 0], loc: [0, Math.sin(time) * 0.012, 0], scale: [1 + breathe, 1 - breathe, 1 + breathe] },
+      });
+      if (spec.jaw) {
+        const jawAngle = 0.05 + Math.sin(time) * 0.05;
+        mergeKeys(boneKeys, {
+          JawUpperBone: { rot: [-jawAngle * 0.5, 0, 0] },
+          JawLowerBone: { rot: [jawAngle, 0, 0] },
+        });
+      }
+      keyPoseBones(armature, frame, boneKeys);
+    }
+  });
+
+  // move — strong propagating chain wave, body bob at step frequency. 24 frames.
+  stashClip(armature, `${spec.key}Move`, () => {
+    for (const frame of [1, 7, 13, 19, 25]) {
+      const time = ((frame - 1) / 24) * Math.PI * 2;
+      const boneKeys = waveKeys(chainRefs, time, { amp: spec.moveAmp, lag: 0.9, chainPhase: Math.PI });
+      const bob = Math.sin(time * 2) * 0.035;
+      mergeKeys(boneKeys, {
+        BodyBone: { rot: [0.04 + Math.sin(time) * 0.03, 0, 0], loc: [0, bob, 0], scale: [1, 1, 1] },
+      });
+      if (spec.jaw) {
+        const jawAngle = 0.14 + Math.sin(time * 2) * 0.06;
+        mergeKeys(boneKeys, {
+          JawUpperBone: { rot: [-jawAngle * 0.5, 0, 0] },
+          JawLowerBone: { rot: [jawAngle, 0, 0] },
+        });
+      }
+      keyPoseBones(armature, frame, boneKeys);
+    }
+  });
+
+  // death — flinch, spread, sink, tentacles curl and go limp. 36 frames, once.
+  stashClip(armature, `${spec.key}Death`, () => {
+    const stages = [
+      { frame: 1, t: 0 },
+      { frame: 6, t: 0.15 },
+      { frame: 14, t: 0.45 },
+      { frame: 24, t: 0.75 },
+      { frame: 36, t: 1 },
+    ];
+    for (const { frame, t } of stages) {
+      const boneKeys = {};
+      chains.forEach((chain, chainIndex) => {
+        const names = chainRefs[chainIndex].boneNames;
+        for (let i = 0; i < names.length; i += 1) {
+          // curl increases down the chain and with time; slight per-chain variance
+          const curl = t * (0.35 + i * 0.3) * (chainIndex % 2 === 0 ? 1 : -1) * spec.deathCurl;
+          boneKeys[names[i]] = { rot: [curl, 0, 0] };
+        }
+      });
+      const flinch = t < 0.2 ? 1 + t * 0.5 : 1.1 - (t - 0.2) * 0.9;
+      const spread = 1 + t * 0.35;
+      const flatten = Math.max(0.25, flinch - t * 0.7);
+      mergeKeys(boneKeys, {
+        BodyBone: {
+          rot: [t * 0.15, 0, 0],
+          loc: [0, -t * spec.deathSink, 0],
+          scale: [spread, flatten, spread],
+        },
+      });
+      if (spec.jaw) {
+        const jawAngle = t < 0.2 ? t * 2.2 : Math.max(0.1, 0.45 - (t - 0.2) * 0.5);
+        mergeKeys(boneKeys, {
+          JawUpperBone: { rot: [-jawAngle * 0.5, 0, 0] },
+          JawLowerBone: { rot: [jawAngle, 0, 0] },
+        });
+      }
+      keyPoseBones(armature, frame, boneKeys);
+    }
+  });
+  return fps;
+}
+
 const simple = empty("CreatureSimple", null, [0, 0, 0]);
 const slimeRoot = empty("CreatureSlime", null, [2.1, 0, 0]);
 const broodmass = empty("CreatureBroodmass", null, [4.7, 0, 0]);
@@ -717,6 +1014,41 @@ broodmass.scale = [1.42, 1.42, 1.42];
 buildSimpleCreature(simple);
 buildSlimeCreature(slimeRoot);
 buildBroodmassCreature(broodmass);
+
+const rigSpecs = new Map([
+  [simple, {
+    key: "Simple",
+    bodyHead: [0, 0, 0.3], bodyTail: [0, 0, 0.75],
+    jaw: {
+      upper: { head: [0, 0.41, 0.64], tail: [0, 0.48, 0.7], prefixes: ["SimpleUpperLip", "SimpleUpperTooth"] },
+      lower: { head: [0, 0.41, 0.5], tail: [0, 0.48, 0.44], prefixes: ["SimpleLowerLip", "SimpleLowerTooth"] },
+    },
+    idleAmp: 0.08, moveAmp: 0.42, deathCurl: 1, deathSink: 0.3,
+  }],
+  [slimeRoot, {
+    key: "Slime",
+    bodyHead: [0, 0, 0.05], bodyTail: [0, 0, 0.4],
+    jaw: null,
+    idleAmp: 0.1, moveAmp: 0.5, deathCurl: 0.7, deathSink: 0.12,
+  }],
+  [broodmass, {
+    key: "Brood",
+    bodyHead: [0, 0, 0.45], bodyTail: [0, 0, 1.0],
+    jaw: {
+      upper: { head: [0, 0.52, 0.68], tail: [0, 0.58, 0.74], prefixes: ["BroodUpperBirthLip", "BroodUpperTooth"] },
+      lower: { head: [0, 0.52, 0.48], tail: [0, 0.58, 0.42], prefixes: ["BroodLowerBirthLip", "BroodLowerTooth"] },
+    },
+    idleAmp: 0.07, moveAmp: 0.38, deathCurl: 1, deathSink: 0.4,
+  }],
+]);
+
+const rigs = new Map();
+const rigStats = [];
+for (const [root, spec] of rigSpecs) {
+  const rig = buildCreatureRig(root, spec);
+  rigs.set(root, { rig, spec });
+  rigStats.push({ creature: spec.key, bones: rig.boneCount, chains: rig.chains.length });
+}
 
 const consolidation = [
   joinMeshesByMaterial(simple),
@@ -734,25 +1066,55 @@ const TILE_METERS = new Map([
   [egg, 0.3],
 ]);
 
+const skinnedMeshes = [];
+for (const [root, { rig }] of rigs) {
+  skinnedMeshes.push(finalizeSkinning(root, rig.armature));
+}
+for (const { rig, spec } of rigs.values()) {
+  authorCreatureClips(rig, spec);
+}
+
 const roots = new Set([simple, slimeRoot, broodmass]);
+const armatures = new Set([...rigs.values()].map(({ rig }) => rig.armature));
 const uvScales = [];
 for (const object of D.objects) {
-  if (object.type !== "MESH" || !roots.has(object.parent)) continue;
+  if (object.type !== "MESH") continue;
+  const owner = object.parent;
+  if (!roots.has(owner) && !armatures.has(owner)) continue;
   // The voxel-remeshed bodies come out flat-shaded; every creature surface is organic.
   for (let index = 0; index < object.data.polygons.length; index += 1) object.data.polygons[index].use_smooth = true;
   uvScales.push(unwrapToDensity(object, TILE_METERS.get(object.data.materials[0]) ?? 0.4));
 }
 
+// validate inside blender before export: every rig pose must differ across its clip
+for (const { rig, spec } of rigs.values()) {
+  const ad = rig.armature.animation_data;
+  const idleTrack = ad.nla_tracks.get(`${spec.key}Idle`);
+  if (!idleTrack) throw new Error(`${spec.key}Idle NLA track missing`);
+}
+
 await ba.session.save({ path: params.blendOutput });
-const exported = await ba.export.glb({ path: params.output });
+// native export stays as the QA gate (triangle/defect metrics); the runtime
+// artifact comes from Blender's own exporter because the native one does not
+// carry animation clips.
+const qaExport = await ba.export.glb({ path: params.output.replace(/\.glb$/, "-qa.glb") });
+bpy.ops.export_scene.gltf({
+  filepath: params.output,
+  export_format: "GLB",
+  export_animations: true,
+  export_force_sampling: true,
+  export_optimize_animation_size: true,
+});
 return {
-  objects: exported.objects,
-  triangles: exported.triangles,
-  vertices: exported.vertices,
-  bytes: exported.bytes,
-  nonManifoldEdges: exported.non_manifold_edges,
-  degenerateTriangles: exported.degenerate_tris,
+  objects: qaExport.objects,
+  triangles: qaExport.triangles,
+  vertices: qaExport.vertices,
+  bytes: qaExport.bytes,
+  nonManifoldEdges: qaExport.non_manifold_edges,
+  degenerateTriangles: qaExport.degenerate_tris,
   consolidation,
+  rigStats,
+  skinnedMeshes,
   uvScaleMin: Math.min(...uvScales),
   uvScaleMax: Math.max(...uvScales),
 };

@@ -1,0 +1,91 @@
+<!doctype html>
+<html>
+<body style="background:#000;margin:0">
+<script type="module">
+import { ReactorRenderer } from "/src/render/reactor-renderer.ts";
+import { loadReactorCreatureFactory } from "/src/render/reactor-creatures-glb.ts";
+
+const layout = [
+  "#########",
+  "#.......#",
+  "#.......#",
+  "#.......#",
+  "#.......#",
+  "#.......#",
+  "#########",
+];
+
+const creatureFactory = await loadReactorCreatureFactory("/reactor-creatures.glb");
+const renderer = new ReactorRenderer(document.body, { layout, exitTile: { x: 7, y: 5 } }, undefined, undefined, creatureFactory);
+
+const params = new URLSearchParams(location.search);
+const scenario = params.get("scenario") ?? "move";
+
+// three creatures in a row; in "move" they pace horizontally, in "death" the
+// shambler dies a moment into the capture
+const enemies = [
+  { id: 1, type: "shambler", position: { x: 2, y: 2.4 }, direction: { x: 1, y: 0 }, alive: true, hitsTaken: 0 },
+  { id: 2, type: "crawler", position: { x: 3.8, y: 2.4 }, direction: { x: 1, y: 0 }, alive: true, hitsTaken: 0 },
+  { id: 3, type: "broodmass", position: { x: 5.9, y: 2.3 }, direction: { x: 1, y: 0 }, alive: true, hitsTaken: 0 },
+];
+
+const state = {
+  softBlocks: {},
+  bombs: [],
+  explosions: [],
+  enemies,
+  powerups: [],
+  exit: { tile: { x: 7, y: 5 }, revealed: false, unlocked: false },
+};
+
+const camPos = { x: 3.9, y: 5.4 };
+renderer.build(state, camPos);
+
+const startTime = performance.now();
+let frame = 0;
+let deathTriggered = false;
+function loop() {
+  const elapsed = (performance.now() - startTime) / 1000;
+  if (scenario === "move") {
+    // pace back and forth: constant lateral speed triggers the move state
+    for (const enemy of enemies) {
+      const baseX = enemy.id === 1 ? 2 : enemy.id === 2 ? 3.8 : 5.9;
+      const phase = elapsed * 1.2 + enemy.id;
+      enemy.position.x = baseX + Math.sin(phase) * 0.3;
+      enemy.direction.x = Math.cos(phase) >= 0 ? 1 : -1;
+    }
+  }
+  if (scenario === "death" && frame >= 20 && !deathTriggered) {
+    enemies[0].alive = false;
+    deathTriggered = true;
+  }
+  renderer.sync(state, camPos, 0, -0.18);
+  frame += 1;
+  window.__frame = frame;
+  if (frame < 240) requestAnimationFrame(loop);
+  else window.__animDone = true;
+}
+loop();
+window.__animReady = true;
+window.__probe = () => {
+  const out = [];
+  for (const [id, group] of renderer.enemyGroups ?? []) {
+    const inst = group.userData.creatureInstance;
+    const deathStart = renderer.enemyDeathTimestamps?.get(id);
+    out.push({
+      id,
+      pos: group.position.toArray().map(v => Number(v.toFixed(2))),
+      scale: Number(group.scale.x.toFixed(3)),
+      visible: group.visible,
+      hasMixer: !!inst?.mixer,
+      deathClipSeconds: inst?.deathClipSeconds,
+      deathStartTs: deathStart,
+      nowDelta: deathStart ? Number(((performance.now() - deathStart) / 1000).toFixed(2)) : null,
+      children: group.children.length,
+    });
+  }
+  return out;
+};
+</script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { EnemyType } from "@bmbdm/game-core";
 
 const CREATURE_ROOTS = ["CreatureSimple", "CreatureSlime", "CreatureBroodmass"] as const;
@@ -26,8 +27,25 @@ const CREATURE_SCALE: Record<EnemyType, number> = {
   broodmass: 1.05,
 };
 
+const CLIP_KEY: Record<EnemyType, string> = {
+  shambler: "Simple",
+  crawler: "Slime",
+  broodmass: "Brood",
+};
+
+export type CreatureAnimState = "idle" | "move" | "death";
+
+export interface ReactorCreatureInstance {
+  group: THREE.Group;
+  mixer: THREE.AnimationMixer | null;
+  deathClipSeconds: number;
+  setAnimState(state: CreatureAnimState): void;
+  setMoveRate(rate: number): void;
+}
+
 export interface ReactorCreatureFactory {
-  createCreature(type: EnemyType): THREE.Group;
+  createCreature(type: EnemyType): ReactorCreatureInstance;
+  readonly animated: boolean;
 }
 
 function requiredObject(root: THREE.Object3D, name: string): THREE.Object3D {
@@ -52,8 +70,16 @@ function markSharedGeometry(root: THREE.Object3D): void {
   });
 }
 
-function instantiate(template: THREE.Object3D, scale: number): THREE.Group {
-  const instance = template.clone(true);
+function instantiate(
+  template: THREE.Object3D,
+  scale: number,
+  clips: readonly THREE.AnimationClip[] | undefined,
+  clipKey: string,
+): ReactorCreatureInstance {
+  // Skinned meshes need SkeletonUtils cloning: a plain clone keeps the
+  // skeleton bound to the template bones, so every instance would pose the
+  // shared template instead of itself.
+  const instance = cloneSkinned(template);
   instance.scale.setScalar(scale);
   instance.position.set(0, 0, 0);
   instance.rotation.set(0, 0, 0);
@@ -66,7 +92,49 @@ function instantiate(template: THREE.Object3D, scale: number): THREE.Group {
   });
   const group = new THREE.Group();
   group.add(instance);
-  return group;
+
+  const idleClip = clips?.find((clip) => clip.name === `${clipKey}Idle`);
+  const moveClip = clips?.find((clip) => clip.name === `${clipKey}Move`);
+  const deathClip = clips?.find((clip) => clip.name === `${clipKey}Death`);
+  if (!idleClip || !moveClip || !deathClip) {
+    return { group, mixer: null, deathClipSeconds: 1.5, setAnimState() {}, setMoveRate() {} };
+  }
+
+  const mixer = new THREE.AnimationMixer(instance);
+  const idle = mixer.clipAction(idleClip);
+  const move = mixer.clipAction(moveClip);
+  const death = mixer.clipAction(deathClip);
+  idle.setLoop(THREE.LoopRepeat, Infinity);
+  move.setLoop(THREE.LoopRepeat, Infinity);
+  death.setLoop(THREE.LoopOnce, 1);
+  death.clampWhenFinished = true;
+  idle.play();
+
+  let current: CreatureAnimState = "idle";
+  return {
+    group,
+    mixer,
+    deathClipSeconds: deathClip.duration,
+    setAnimState(state) {
+      if (state === current) return;
+      const fade = 0.22;
+      if (state === "death") {
+        idle.fadeOut(0.1);
+        move.fadeOut(0.1);
+        death.reset().fadeIn(0.06).play();
+      } else {
+        const entering = state === "move" ? move : idle;
+        const leaving = current === "move" ? move : idle;
+        death.fadeOut(fade);
+        leaving.fadeOut(fade);
+        entering.reset().fadeIn(fade).play();
+      }
+      current = state;
+    },
+    setMoveRate(rate) {
+      move.timeScale = Math.max(0.25, Math.min(2.5, rate));
+    },
+  };
 }
 
 function tuneCreatureMaterials(root: THREE.Object3D): void {
@@ -118,10 +186,12 @@ export async function loadReactorCreatureFactory(url = "/reactor-creatures.glb")
     if (!hasMaterial(gltf.scene, name)) throw new Error(`reactor creature asset is missing ${name} material`);
   }
 
+  const clips = gltf.animations.length > 0 ? gltf.animations : undefined;
   return {
+    animated: clips !== undefined,
     createCreature(type) {
       const template = type === "crawler" ? slime : type === "broodmass" ? broodmass : simple;
-      return instantiate(template, CREATURE_SCALE[type]);
+      return instantiate(template, CREATURE_SCALE[type], clips, CLIP_KEY[type]);
     },
   };
 }
