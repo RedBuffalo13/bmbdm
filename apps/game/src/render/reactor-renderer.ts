@@ -35,7 +35,7 @@ import type { ReactorCreatureFactory, ReactorCreatureInstance } from "./reactor-
 export type PlayerSuitFactory = (accentColor: number, options: PlayerSuitOptions) => PlayerSuitModel;
 
 const REACTOR_ENVIRONMENT_INTENSITY = 0.6;
-const FLASHLIGHT_SHADOW_MAP_SIZE = 2048;
+const FLASHLIGHT_SHADOW_MAP_SIZE = 1024;
 
 export interface ReactorRendererMap {
   layout: readonly string[];
