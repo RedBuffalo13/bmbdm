@@ -198,6 +198,8 @@ M5 creature animation round (2027-01-02, path A full rigging): pipeline limits d
 
 Deploy operational rule (ses12, costly, TWO traps): (1) `pnpm run deploy:upload` fails with paramiko "Error reading SSH protocol banner" under the pnpm wrapper while the identical direct invocation succeeds — mechanism undiagnosed (Windows stdio/socket inheritance). (2) splitting the deploy is itself a trap: `deploy-upload.py` alone uploads the EXISTING archive in tmp/deploy — possibly stale. The correct direct sequence is `node scripts/package-deployment.mjs && py scripts/deploy-upload.py`, and the post-deploy bundle-hash check against local dist is what caught the stale deploy. Never skip the hash comparison.
 
+Skinning lesson (ses12, two-sided): detail parts must be weighted from CREATOR KNOWLEDGE, never positional heuristics — bones of different anatomical systems interpenetrate inside the body volume, so nearest-bone is anatomically blind (eyes grabbed tentacle roots). Suckers weight exactly at creation from the generator's spine parameters; body/head anatomy keeps the BodyBone blanket. Also: animation state machines must derive state from simulation truth (direction zero/nonzero), never from per-frame numeric derivatives — the 30Hz sim vs high-Hz render cadence mismatch flip-flops any threshold.
+
 ## Immediate next-session starting point
 
 1. **M7 playtest is the next megaplan step** — `docs/playtest-checklist-m7.md` is ready; the user organizes 2-4 players via room codes. It double-duties as the FPS baseline source: deathmatch clients auto-report perf to journald. After telemetry: M5 gate decision + balance iteration (ruleset constants, monster density).

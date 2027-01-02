@@ -73,3 +73,36 @@ loopback health `protocolVersion: 5`; service active.
   context-cache entry was stale and is corrected. Only "advanced enemy
   behaviors" remains, and it is design space needing user direction.
 - M7 playtest (user organizes), mobile/touch testing (postponed by user).
+
+## Post-release polish round (user-driven iteration)
+
+User accepted the animations in-game, then reported three issues in sequence,
+all fixed and deployed same-session:
+
+1. **Move animation frozen** (commit a0f47bc) — crossfade flip-flop, see P9.
+2. **Floating white discs** (commit d0c7d1a) — suckers/eyes/veins were
+   blanket-bound to BodyBone; first fix (positional nearest-bone) cured
+   suckers but broke eyes — tentacle root bones pass inside the body near
+   the face, so positional nearest is anatomically blind. Final fix: creator
+   knowledge — suckers weighted at creation from the generator's own spine
+   parameters, everything else is body anatomy and keeps BodyBone (commit
+   b7bc9d4).
+3. **Wing-flapping gaits** (commit d0c7d1a) — shared sine wave replaced with
+   per-creature locomotion: walkers step in alternating lift-and-sweep
+   groups, the slime oozes peristaltically with a ground-hugging relay.
+   User verdict after deploy: "двигаются приятно".
+
+**Perf follow-up** (commit d58bfa2): creature triangles 111k → 64k by voxel
+size 1.5x — the three body masses carried 77% of creature triangles; visual
+comparison at close range shows no quality loss. User-reported FPS in solo
+after animation: 60-100 (baseline was 144) — attribution unresolved, see
+open questions.
+
+## Open questions for the user
+
+- FPS 60-100 vs 144 baseline: same-scene measurement needed (the drop far
+  exceeds the measured 0.32ms CPU cost — suspects: measurement context,
+  skinned-mesh shadow-pass vertex cost, or browser cap behavior).
+- Advanced enemy behaviors: design direction (chase/wall-pass/spawner
+  archetypes classic-canon offers).
+- Shadow-map 2048→1024 tradeoff for weaker machines: quality call.
