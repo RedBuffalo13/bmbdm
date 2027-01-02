@@ -819,21 +819,80 @@ function buildCreatureRig(root, spec) {
   return { armature, chains, chainData, boneCount };
 }
 
+function pointSegmentDistance(px, py, pz, ax, ay, az, bx, by, bz) {
+  const abx = bx - ax, aby = by - ay, abz = bz - az;
+  const apx = px - ax, apy = py - ay, apz = pz - az;
+  const len2 = abx * abx + aby * aby + abz * abz;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, (apx * abx + apy * aby + apz * abz) / len2)) : 0;
+  const dx = ax + abx * t - px, dy = ay + aby * t - py, dz = az + abz * t - pz;
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+// Detail parts (suckers, eyes, veins, teeth, mouth, egg sacs) are rigid small
+// geometry scattered across the creature — suckers ride tentacle spines, veins
+// wind along tubes, claws tip the limbs. Blanket BodyBone binding leaves them
+// hovering while limbs wave, so they bind per-vertex to the nearest rest-pose
+// bone segment: details on the body naturally select BodyBone, details on a
+// limb select that limb's chain bones. Mass materials (flesh/slime body) keep
+// the BodyBone blanket because the remeshed body mass must not grab limb roots.
+const POSITIONAL_WEIGHT_MATERIALS = new Set([
+  "CreatureSucker",
+  "CreatureEyeWhite",
+  "CreaturePupil",
+  "CreatureVein",
+  "CreatureMouth",
+  "CreatureEggSac",
+  "CreatureEggGlow",
+  "CreatureBone",
+]);
+
 function finalizeSkinning(root, armature) {
   const meshes = [];
   for (const object of D.objects) {
     if (object.type !== "MESH" || object.parent !== root) continue;
     meshes.push(object);
   }
+  // rest-pose bone segments copied out as plain data before any per-vertex work
+  const boneSegments = [];
+  for (const bone of armature.data.bones) {
+    const head = bone.head_local;
+    const tail = bone.tail_local;
+    boneSegments.push({
+      name: bone.name + "",
+      hx: head.x, hy: head.y, hz: head.z,
+      tx: tail.x, ty: tail.y, tz: tail.z,
+    });
+  }
   for (const mesh of meshes) {
     selectOnly(mesh);
     bpy.ops.object.transform_apply({ location: true, rotation: true, scale: true });
-    const bodyGroup = vertexGroup(mesh, "BodyBone");
     const ungrouped = [];
     for (let index = 0; index < mesh.data.vertices.length; index += 1) {
       if (mesh.data.vertices[index].groups.length === 0) ungrouped.push(index);
     }
-    if (ungrouped.length > 0) bodyGroup.add(ungrouped, 1.0, "REPLACE");
+    const materialName = mesh.data.materials.length > 0 ? mesh.data.materials[0].name + "" : "";
+    if (ungrouped.length > 0 && POSITIONAL_WEIGHT_MATERIALS.has(materialName)) {
+      const byBone = new Map();
+      for (const index of ungrouped) {
+        const co = mesh.data.vertices[index].co;
+        let best = "BodyBone";
+        let bestDist = Infinity;
+        for (const segment of boneSegments) {
+          const distance = pointSegmentDistance(co.x, co.y, co.z, segment.hx, segment.hy, segment.hz, segment.tx, segment.ty, segment.tz);
+          if (distance < bestDist) {
+            bestDist = distance;
+            best = segment.name;
+          }
+        }
+        if (!byBone.has(best)) byBone.set(best, []);
+        byBone.get(best).push(index);
+      }
+      for (const [boneName, indices] of byBone) {
+        vertexGroup(mesh, boneName).add(indices, 1.0, "REPLACE");
+      }
+    } else if (ungrouped.length > 0) {
+      vertexGroup(mesh, "BodyBone").add(ungrouped, 1.0, "REPLACE");
+    }
     mesh.parent = armature;
     const deform = mesh.modifiers.new("CreatureDeform", "ARMATURE");
     deform.object = armature;
@@ -919,6 +978,51 @@ function mergeKeys(target, source) {
   }
 }
 
+// stepCycleKeys builds a walking gait: each chain alternates between a swing
+// phase (lift off the ground, sweep forward) and a stance phase (planted, push
+// back). The vertical lift is a one-sided bump keyed on the swing half-cycle
+// only — unlike a plain sine wave this reads as stepping instead of paddling.
+// Adjacent chains run in antiphase with a small per-chain jitter so the ring
+// of legs does not flap in bilateral synchrony.
+function stepCycleKeys(chains, time, { amp, liftAmp, lag, jitter }) {
+  const boneKeys = {};
+  chains.forEach((chain, chainIndex) => {
+    const names = chain.boneNames;
+    const groupPhase = (chainIndex % 2) * Math.PI + chainIndex * jitter;
+    for (let i = 0; i < names.length; i += 1) {
+      const phase = time + groupPhase - i * lag;
+      const lift = Math.pow(Math.max(0, Math.sin(phase)), 1.4) * liftAmp * (1 + i * 0.35);
+      const sweep = -Math.cos(phase) * amp * (1 + i * 0.2);
+      const existing = boneKeys[names[i]] ?? { rot: [0, 0, 0] };
+      existing.rot = [existing.rot[0] + lift, existing.rot[1], existing.rot[2] + sweep];
+      boneKeys[names[i]] = existing;
+    }
+  });
+  return boneKeys;
+}
+
+// oozeKeys builds a peristaltic relay for the slime: pseudopods reach and pull
+// in a traveling wave around the ring with almost no vertical lift — nothing
+// leaves the ground plane the way a wing would. Sweep amplitude dominates and
+// the wave ordering reads as mass flowing forward rather than limbs flapping.
+function oozeKeys(chains, time, { amp, lag }) {
+  const boneKeys = {};
+  const count = chains.length;
+  chains.forEach((chain, chainIndex) => {
+    const names = chain.boneNames;
+    const relayPhase = time - (chainIndex / Math.max(1, count)) * Math.PI * 2;
+    for (let i = 0; i < names.length; i += 1) {
+      const phase = relayPhase - i * lag;
+      const reach = Math.sin(phase) * amp * (1 + i * 0.3);
+      const drag = Math.max(0, Math.sin(phase + Math.PI * 0.5)) * amp * 0.18;
+      const existing = boneKeys[names[i]] ?? { rot: [0, 0, 0] };
+      existing.rot = [existing.rot[0] + drag, existing.rot[1], existing.rot[2] + reach];
+      boneKeys[names[i]] = existing;
+    }
+  });
+  return boneKeys;
+}
+
 function authorCreatureClips(rig, spec) {
   const { armature, chains } = rig;
   const chainRefs = rig.chainData;
@@ -944,15 +1048,40 @@ function authorCreatureClips(rig, spec) {
     }
   });
 
-  // move — strong propagating chain wave, body bob at step frequency. 24 frames.
+  // move — per-creature locomotion. Walkers step in alternating groups with a
+  // lift-and-sweep cycle; the slime oozes by peristaltic body pulses and a
+  // ground-hugging pseudopod relay. 24 frames per cycle.
   stashClip(armature, `${spec.key}Move`, () => {
-    for (const frame of [1, 7, 13, 19, 25]) {
+    const frames = [1, 4, 7, 10, 13, 16, 19, 22, 25];
+    for (const frame of frames) {
       const time = ((frame - 1) / 24) * Math.PI * 2;
-      const boneKeys = waveKeys(chainRefs, time, { amp: spec.moveAmp, lag: 0.9, chainPhase: Math.PI });
-      const bob = Math.sin(time * 2) * 0.035;
-      mergeKeys(boneKeys, {
-        BodyBone: { rot: [0.04 + Math.sin(time) * 0.03, 0, 0], loc: [0, bob, 0], scale: [1, 1, 1] },
-      });
+      let boneKeys;
+      if (spec.gait === "ooze") {
+        boneKeys = oozeKeys(chainRefs, time, { amp: spec.moveAmp, lag: 0.7 });
+        // peristaltic body: elongate forward, then contract and flow after it —
+        // volume shifted along the travel axis is the main sell of перетекание
+        const surge = Math.sin(time);
+        const settle = Math.sin(time + Math.PI * 0.5);
+        mergeKeys(boneKeys, {
+          BodyBone: {
+            rot: [0, 0, 0],
+            loc: [0, Math.max(0, settle) * -0.02, 0],
+            scale: [1 - surge * 0.1, 1 - surge * 0.14, 1 + surge * 0.22],
+          },
+        });
+      } else {
+        boneKeys = stepCycleKeys(chainRefs, time, {
+          amp: spec.moveAmp * 0.55,
+          liftAmp: spec.moveAmp * 0.8,
+          lag: 0.55,
+          jitter: spec.gait === "heavy" ? 0.22 : 0.35,
+        });
+        const bob = Math.sin(time * 2) * (spec.gait === "heavy" ? 0.02 : 0.035);
+        const sway = Math.sin(time) * (spec.gait === "heavy" ? 0.05 : 0.03);
+        mergeKeys(boneKeys, {
+          BodyBone: { rot: [0.04 + Math.sin(time) * 0.03, 0, sway], loc: [0, bob, 0], scale: [1, 1, 1] },
+        });
+      }
       if (spec.jaw) {
         const jawAngle = 0.14 + Math.sin(time * 2) * 0.06;
         mergeKeys(boneKeys, {
@@ -1023,13 +1152,13 @@ const rigSpecs = new Map([
       upper: { head: [0, 0.41, 0.64], tail: [0, 0.48, 0.7], prefixes: ["SimpleUpperLip", "SimpleUpperTooth"] },
       lower: { head: [0, 0.41, 0.5], tail: [0, 0.48, 0.44], prefixes: ["SimpleLowerLip", "SimpleLowerTooth"] },
     },
-    idleAmp: 0.08, moveAmp: 0.42, deathCurl: 1, deathSink: 0.3,
+    idleAmp: 0.08, moveAmp: 0.42, deathCurl: 1, deathSink: 0.3, gait: "walk",
   }],
   [slimeRoot, {
     key: "Slime",
     bodyHead: [0, 0, 0.05], bodyTail: [0, 0, 0.4],
     jaw: null,
-    idleAmp: 0.1, moveAmp: 0.5, deathCurl: 0.7, deathSink: 0.12,
+    idleAmp: 0.1, moveAmp: 0.5, deathCurl: 0.7, deathSink: 0.12, gait: "ooze",
   }],
   [broodmass, {
     key: "Brood",
@@ -1038,7 +1167,7 @@ const rigSpecs = new Map([
       upper: { head: [0, 0.52, 0.68], tail: [0, 0.58, 0.74], prefixes: ["BroodUpperBirthLip", "BroodUpperTooth"] },
       lower: { head: [0, 0.52, 0.48], tail: [0, 0.58, 0.42], prefixes: ["BroodLowerBirthLip", "BroodLowerTooth"] },
     },
-    idleAmp: 0.07, moveAmp: 0.38, deathCurl: 1, deathSink: 0.4,
+    idleAmp: 0.07, moveAmp: 0.38, deathCurl: 1, deathSink: 0.4, gait: "heavy",
   }],
 ]);
 
