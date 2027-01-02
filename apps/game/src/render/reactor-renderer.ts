@@ -145,6 +145,9 @@ export class ReactorRenderer {
   private readonly materials: RenderMaterials;
   private exitGroup: THREE.Group | null = null;
   private readonly softMeshes = new Map<string, THREE.Object3D>();
+  private readonly trackedSoftKeys = new Set<string>();
+  private blockBuckets: { mesh: THREE.InstancedMesh; localMatrix: THREE.Matrix4; organic: boolean; variant: number }[] | null = null;
+  private blockBucketCapacity = 0;
   private readonly bombGroups = new Map<number, THREE.Group>();
   private readonly blastGroups = new Map<number, THREE.Group>();
   private readonly blastKeys = new Map<number, string>();
@@ -517,8 +520,8 @@ export class ReactorRenderer {
     };
   }
 
-  private prepareGeneratedProp(group: THREE.Group): THREE.Group {
-    applyReactorPropMaterials(group, {
+  private propMaterialOverrides(): Record<string, THREE.Material> {
+    return {
       CargoPaint: this.materials.cargo,
       CargoFrame: this.materials.cargoFrame,
       CargoHazard: this.materials.cargoHazard,
@@ -537,7 +540,11 @@ export class ReactorRenderer {
       ExitFrame: this.materials.cargoFrame,
       ExitLid: this.materials.cargo,
       ExitHazard: this.materials.cargoHazard,
-    });
+    };
+  }
+
+  private prepareGeneratedProp(group: THREE.Group): THREE.Group {
+    applyReactorPropMaterials(group, this.propMaterialOverrides());
     group.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
       object.castShadow = true;
@@ -751,6 +758,10 @@ export class ReactorRenderer {
   }
 
   private syncSoftBlocks(state: RendererWorldState): void {
+    if (this.propFactory) {
+      this.syncSoftBlocksInstanced(state);
+      return;
+    }
     for (const [key, mesh] of this.softMeshes) {
       if (state.softBlocks[key]) continue;
       this.scene.remove(mesh);
@@ -766,19 +777,88 @@ export class ReactorRenderer {
     }
   }
 
+  // Soft blocks never move — only appear at round reset and vanish when
+  // destroyed — so the GLB path renders them as per-part InstancedMesh
+  // buckets rebuilt on set changes instead of per-block object sync.
+  private syncSoftBlocksInstanced(state: RendererWorldState): void {
+    let dirty = false;
+    for (const key of this.trackedSoftKeys) {
+      if (state.softBlocks[key]) continue;
+      this.trackedSoftKeys.delete(key);
+      dirty = true;
+    }
+    for (const key of Object.keys(state.softBlocks)) {
+      if (this.trackedSoftKeys.has(key)) continue;
+      this.trackedSoftKeys.add(key);
+      dirty = true;
+    }
+    if (!dirty && this.blockBuckets) return;
+    this.ensureBlockBuckets(Math.max(256, this.trackedSoftKeys.size * 2));
+    const buckets = this.blockBuckets;
+    if (!buckets) return;
+    const counts = new Array<number>(buckets.length).fill(0);
+    const base = new THREE.Matrix4();
+    const instance = new THREE.Matrix4();
+    const position = new THREE.Vector3();
+    const quaternion = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const unit = new THREE.Vector3(1, 1, 1);
+    for (const [key, kind] of Object.entries(state.softBlocks)) {
+      const [x, y] = key.split(",").map(Number);
+      const center = centerOfTile({ x: x as number, y: y as number });
+      const organic = kind === "organic";
+      const variant = (x as number) * 7 + (y as number) * 11;
+      position.set(center.x, 0, center.z);
+      quaternion.setFromAxisAngle(up, (((x as number) * 13 + (y as number) * 17) % 4) * (Math.PI / 2));
+      base.compose(position, quaternion, unit);
+      for (let i = 0; i < buckets.length; i += 1) {
+        const bucket = buckets[i]!;
+        if (bucket.organic !== organic) continue;
+        if (Math.abs(variant) % 2 !== bucket.variant) continue;
+        instance.multiplyMatrices(base, bucket.localMatrix);
+        bucket.mesh.setMatrixAt(counts[i] as number, instance);
+        counts[i] = (counts[i] as number) + 1;
+      }
+    }
+    for (let i = 0; i < buckets.length; i += 1) {
+      const bucket = buckets[i]!;
+      bucket.mesh.count = counts[i] as number;
+      bucket.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  private ensureBlockBuckets(capacity: number): void {
+    if (!this.propFactory) return;
+    if (this.blockBuckets && this.blockBucketCapacity >= capacity) return;
+    if (this.blockBuckets) {
+      for (const bucket of this.blockBuckets) {
+        this.scene.remove(bucket.mesh);
+        bucket.mesh.dispose();
+      }
+    }
+    const overrides = this.propMaterialOverrides();
+    const buckets: NonNullable<ReactorRenderer["blockBuckets"]> = [];
+    for (const organic of [false, true]) {
+      for (const variant of [0, 1]) {
+        for (const part of this.propFactory.blockParts(organic ? "organic" : "cargo", variant)) {
+          const material = overrides[part.materialName];
+          if (!material) continue;
+          const mesh = new THREE.InstancedMesh(part.geometry, material, capacity);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          mesh.frustumCulled = false;
+          mesh.count = 0;
+          this.scene.add(mesh);
+          buckets.push({ mesh, localMatrix: part.localMatrix, organic, variant });
+        }
+      }
+    }
+    this.blockBuckets = buckets;
+    this.blockBucketCapacity = capacity;
+  }
+
   private createSoftBlockMesh(organic: boolean, x: number, y: number): THREE.Object3D {
     const center = centerOfTile({ x, y });
-    if (this.propFactory) {
-      const variant = (x * 7 + y * 11) % 2;
-      const block = this.prepareGeneratedProp(
-        organic
-          ? this.propFactory.createOrganicBlock(variant)
-          : this.propFactory.createCargoBlock(variant),
-      );
-      block.position.set(center.x, 0, center.z);
-      block.rotation.y = ((x * 13 + y * 17) % 4) * (Math.PI / 2);
-      return block;
-    }
     const mesh = new THREE.Mesh(
       organic
         ? new THREE.IcosahedronGeometry(TILE_SIZE_METERS * 0.52, 1)

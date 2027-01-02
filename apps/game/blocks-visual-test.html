@@ -1,0 +1,58 @@
+<!doctype html>
+<html>
+<body style="background:#000;margin:0">
+<script type="module">
+import { ReactorRenderer } from "/src/render/reactor-renderer.ts";
+import { loadReactorPropFactory } from "/src/render/reactor-props-glb.ts";
+
+const layout = [
+  "###########",
+  "#.........#",
+  "#.#.#.#.#.#",
+  "#.........#",
+  "#.#.#.#.#.#",
+  "#.........#",
+  "#.#.#.#.#.#",
+  "#.........#",
+  "###########",
+];
+
+const propFactory = await loadReactorPropFactory("/reactor-props.glb");
+const renderer = new ReactorRenderer(document.body, { layout, exitTile: { x: 9, y: 7 } }, undefined, propFactory);
+
+// fill every non-wall tile that is not a hard block with soft blocks, mixed kinds
+const softBlocks = {};
+for (let y = 1; y < layout.length - 1; y += 1) {
+  for (let x = 1; x < layout[0].length - 1; x += 1) {
+    if ((x % 2 === 1) && (y % 2 === 0)) continue; // keep lanes open like a real map
+    softBlocks[`${x},${y}`] = (x + y) % 3 === 0 ? "organic" : "cargo";
+  }
+}
+
+const state = {
+  softBlocks,
+  bombs: [],
+  explosions: [],
+  enemies: [],
+  powerups: [],
+  exit: { tile: { x: 9, y: 7 }, revealed: true, unlocked: false },
+};
+
+const params = new URLSearchParams(location.search);
+const camPos = { x: Number(params.get("cx") ?? "5"), y: Number(params.get("cy") ?? "7.5") };
+renderer.build(state, camPos);
+const yaw = Number(params.get("yaw") ?? "0");
+let frame = 0;
+function loop() {
+  renderer.sync(state, camPos, yaw, -0.05);
+  frame += 1;
+  if (frame < 40) requestAnimationFrame(loop);
+  else {
+    window.__drawStats = renderer.renderer.info.render;
+    window.__propsReady = true;
+  }
+}
+loop();
+</script>
+</body>
+</html>

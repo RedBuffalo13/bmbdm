@@ -22,6 +22,12 @@ const REQUIRED_MATERIALS = [
 
 export type PowerupPropType = keyof typeof POWERUP_ROOTS;
 
+export interface ReactorPropBlockPart {
+  geometry: THREE.BufferGeometry;
+  materialName: string;
+  localMatrix: THREE.Matrix4;
+}
+
 export interface ReactorPropFactory {
   createCargoBlock(variant: number): THREE.Group;
   createOrganicBlock(variant: number): THREE.Group;
@@ -29,6 +35,7 @@ export interface ReactorPropFactory {
   createPowerupProp(type: PowerupPropType): THREE.Group;
   createExitHatch(): THREE.Group;
   wallModuleGeometries(): THREE.BufferGeometry[];
+  blockParts(kind: "cargo" | "organic", variant: number): ReactorPropBlockPart[];
 }
 
 export type ReactorPropMaterialOverrides = Record<string, THREE.Material>;
@@ -103,6 +110,29 @@ function extractBakedGeometry(template: THREE.Object3D): THREE.BufferGeometry {
   return merged;
 }
 
+// Extract per-part geometry/material/baked-transform triples from a block
+// template for instanced rendering. Geometry is shared with the template —
+// instanced buckets must never dispose it.
+function extractBlockParts(template: THREE.Object3D): ReactorPropBlockPart[] {
+  const detached = template.clone(true);
+  detached.position.set(0, 0, 0);
+  detached.rotation.set(0, 0, 0);
+  detached.scale.set(1, 1, 1);
+  detached.updateMatrixWorld(true);
+  const parts: ReactorPropBlockPart[] = [];
+  detached.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    parts.push({
+      geometry: object.geometry as THREE.BufferGeometry,
+      materialName: materials[0]?.name ?? "",
+      localMatrix: object.matrixWorld.clone(),
+    });
+  });
+  if (parts.length === 0) throw new Error(`reactor prop template ${template.name} has no mesh parts`);
+  return parts;
+}
+
 export async function loadReactorPropFactory(url = "/reactor-props.glb"): Promise<ReactorPropFactory> {
   const gltf = await new GLTFLoader().loadAsync(url);
   const cargoTemplates = CARGO_ROOTS.map((name) => requiredObject(gltf.scene, name));
@@ -143,6 +173,11 @@ export async function loadReactorPropFactory(url = "/reactor-props.glb"): Promis
     },
     wallModuleGeometries() {
       return wallModuleTemplates.map((template) => extractBakedGeometry(template));
+    },
+    blockParts(kind, variant) {
+      const templates = kind === "cargo" ? cargoTemplates : organicTemplates;
+      const index = Math.abs(variant) % templates.length;
+      return extractBlockParts(templateAt(templates, index));
     },
   };
 }
