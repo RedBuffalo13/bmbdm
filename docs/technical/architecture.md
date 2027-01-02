@@ -1,6 +1,6 @@
 # Project architecture
 
-**Status:** implemented architecture baseline v2.5 · 2026-12-26
+**Status:** implemented architecture baseline v3.0 · 2027-01-02
 **Scope:** browser-first FPS horror Bomberman workspace, including solo mode, authoritative multiplayer DeathMatch, public test deployment, and the offline Baku asset pipeline
 
 ## Technology direction
@@ -86,10 +86,10 @@ Owns the authoritative realtime process:
 - configurable `HOST`/`PORT`, default `127.0.0.1:2567`;
 - HTTP `GET /health` readiness endpoint;
 - optional static browser-client serving when `STATIC_ROOT` is configured, including precompressed gzip responses and ETag/304 revalidation;
-- WebSocket endpoint `/ws` with per-message compression negotiation;
-- one DeathMatch room per process with capacity four;
-- join/leave membership, input sequence validation, fixed-tick simulation and snapshot broadcast every three simulation ticks;
-- per-connection message-size and rate limits.
+- WebSocket endpoints `/ws` (game) and `/chat` (chat) behind a central upgrade dispatcher, with per-message compression negotiation;
+- a `RoomManager` owning up to `MAX_ROOMS` concurrent DeathMatch rooms (capacity four each) with automatic/coded matchmaking and a FIFO waiting queue;
+- join/leave membership with 60-second reconnect holds, input sequence validation, fixed-tick simulation and snapshot broadcast every three simulation ticks;
+- per-IP connection admission limiting, hello-timeout reaping, per-connection message-size and rate limits.
 
 ### `apps/game`
 
@@ -143,8 +143,7 @@ It creates `tmp/deploy/bmbdm-deploy/` and `tmp/deploy/bmbdm-deploy.tar.gz` after
 
 ## Deliberate exclusions
 
-- no accounts, persistence, database, matchmaking, chat, spectator mode or reconnect recovery;
-- no multiple concurrent rooms;
+- no accounts, persistence, database or spectator mode;
 - no Web3 or monetization;
 - no production hosting hardening claim, domain or TLS termination;
 - no React requirement inside the high-frequency render loop.

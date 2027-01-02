@@ -490,7 +490,7 @@ Closed successfully. Production on protocol v5. Final verification: build/lint/t
 
 Megaplan phases M4–M7 remain: content assets (exit hatch, wall/rib, powerup props), creature animation (gated on FPS baseline — collect real perf-report data first), rate-limit + bundle size, and the 3–4 player playtest package with balance iteration. The playtest is the critical proof gate: round-ready flow, body blocking under latency, and death readability have only unit-level evidence. Two process lessons recorded in the context cache: Python text-mode writes CRLF-pollute this LF repo; `pnpm deploy` does not build — always build first.
 
-## ses11 — 2027-01-01
+## ses11 — megaplan M4+M6: content assets, rate limiting, bundle code-splitting
 
 ### Scope
 

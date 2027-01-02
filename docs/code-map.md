@@ -1,6 +1,6 @@
 # Code map
 
-**Status:** live map v5.0 · 2027-01-01
+**Status:** live map v5.1 · 2027-01-02
 **Scope:** current browser-first FPS horror Bomberman workspace, including solo mode, authoritative multiplayer DeathMatch, keyboard/gamepad/touch input with sprint, randomized map population and symmetric arena layouts, monster attack mechanics, scripted public deployment and the Baku player-suit/reactor-props/reactor-creatures pipelines
 
 ## Root workspace
@@ -23,6 +23,9 @@
 |---|---|---|
 | `apps/game/src/main.ts` | browser entry point | `createGameApp` |
 | `apps/game/src/app/create-game-app.ts` | menu and mode dispatcher for solo/DeathMatch; modes load via dynamic import with post-paint prefetch (initial bundle 25kB vs 743kB monolith) | net-protocol constants, solo/DeathMatch modes (lazy) |
+| `apps/game/src/app/perf-monitor.ts` | rolling frame-time statistics window (fps avg/1% low, frame ms) feeding the perf overlay, debug handle and deathmatch perf-reports | none |
+| `apps/game/src/app/perf-overlay.ts` | F3-toggled fixed-position performance readout shown in `?debug=1` sessions | perf-monitor stats |
+| `apps/game/src/app/debug-handle.ts` | exposes camera/state/perf control on `window.__bmbdm` for headless smoke tests, gated behind `?debug=1` | none |
 | `apps/game/src/app/solo-mode.ts` | local fixed-step solo simulation loop plus reactor-prop preload/fallback handoff | game-core, maps, input, renderer, HUD, audio |
 | `apps/game/src/app/deathmatch-mode.ts` | multiplayer connection, input cadence, prediction/interpolation, rendering and HUD loop plus suit/reactor-prop preload/fallback handoff | net client, maps, renderer, HUD, audio |
 | `apps/game/src/input/input-source.ts` | `InputSource`/`InputFrame`/`InputKind` abstraction and shared movement rotation | none |
@@ -30,7 +33,8 @@
 | `apps/game/src/input/gamepad-input.ts` | gamepad InputSource: sticks, LB/L3 sprint, A/RT bomb, Start restart, deadzone handling | Gamepad API |
 | `apps/game/src/input/touch-input.ts` | touch InputSource: floating virtual stick, look drag, BOMB/restart buttons, stick-edge sprint | DOM touch events |
 | `apps/game/src/input/create-input-source.ts` | input-kind factory plus mobile default detection | input implementations |
-| `apps/game/src/net/deathmatch-socket.ts` | browser WebSocket protocol client | net-protocol, DOM WebSocket |
+| `apps/game/src/net/deathmatch-socket.ts` | browser WebSocket protocol client with auto-reconnect: per-room token in `localStorage`, rotated on welcome, replayed in hello | net-protocol, DOM WebSocket |
+| `apps/game/src/net/chat-socket.ts` | browser chat WebSocket client for the app-level `/chat` channel with scope switching | net-protocol chat types, DOM WebSocket |
 | `apps/game/src/net/snapshot-interpolator.ts` | interpolation of remote players/monsters between authoritative snapshots | net-protocol state types |
 | `apps/game/src/net/local-motion-predictor.ts` | presentation-only local movement prediction/reconciliation smoothing | game-core grid movement/collision helpers |
 | `apps/game/src/render/reactor-renderer.ts` | Three.js reactor scene, first-person camera, instanced hard blocks, wall rib/panel module overlay, owned fallback geometry, bomb/blast/enemy/powerup (GLB props with fallback)/exit-hatch (GLB with state lamps) presentation, slime-trail/slime-bomb/slime-explosion fluorescent presentation, reactor-prop/creature, phase-aware player-suit synchronization and local first-person visual suit offset | Three.js, game-core grid helpers, procedural textures |
@@ -38,9 +42,11 @@
 | `apps/game/src/render/player-suit-glb.ts` | skinned GLB suit loader, bone/material validation, SkeletonUtils instantiation, shared immutable geometry, per-instance materials/skeleton unification and per-slot recoloring | Three.js GLTFLoader |
 | `apps/game/src/render/reactor-props-glb.ts` | GLB reactor-prop loader/factory, contract validation, shared-template geometry ownership and material overrides | Three.js GLTFLoader |
 | `apps/game/src/render/reactor-creatures-glb.ts` | GLB creature loader/factory, contract validation, emissive readability tuning, corridor-scale normalization and shared-template geometry ownership | Three.js GLTFLoader |
+| `apps/game/src/render/slime-trail-mesh.ts` | deterministic hashed slime-puddle mesh builder for monster slime trails | Three.js, world transform |
 | `apps/game/src/render/procedural-textures.ts` | deterministic canvas-generated floor/ceiling/hard-wall/cargo/organic/plasma-blast textures plus powerup pictogram sprites | browser Canvas API, Three.js textures |
 | `apps/game/src/audio/audio-director.ts` | WebAudio reactor ambience, bomb pulses, explosion/event sounds and proximity enemy tones | game-core/net events/state, Web Audio API |
 | `apps/game/src/ui/hud.ts` | solo DOM HUD | game-core state |
+| `apps/game/src/ui/chat-panel.ts` | DOM chat panel: general/room scopes, history rendering, input focus management releasing pointer lock | DOM |
 | `apps/game/src/ui/deathmatch-hud.ts` | DeathMatch stats, scoreboard, timer, connection, respawn and result HUD | net-protocol state |
 | `apps/game/src/world/transform.ts` | tile-to-world scale and eye height constants | none |
 | `apps/game/src/styles.css` | fullscreen canvas, menu and horror HUD styling | none |
@@ -53,7 +59,9 @@
 |---|---|---|
 | `apps/server/src/index.ts` | HTTP health endpoint, optional static client serving, WebSocket entry path, per-IP connection admission + hello-timeout, validation/rate limits, permessage-deflate negotiation, fixed loop and broadcast | ws, game-core, maps, net-protocol, static-files, connection-gate |
 | `apps/server/src/static-files.ts` | bounded static-file path resolution, MIME mapping, precompressed gzip selection, ETag/304 revalidation and traversal rejection | Node HTTP/fs/path |
-| `apps/server/src/deathmatch-room.ts` | room membership, input sequencing/timeout, authoritative simulation adapter, snapshots and round reset | game-core, maps, net-protocol |
+| `apps/server/src/room-manager.ts` | multi-room lifecycle: on-demand creation, coded vs automatic matchmaking, capacity enforcement, FIFO waiting queue, reconnect-slot lookup across rooms | deathmatch-room, net-protocol |
+| `apps/server/src/chat-service.ts` | app-level `/chat` WebSocket service: scoped general/room channels, history replay, sanitization, per-connection rate limiting | ws, net-protocol chat types |
+| `apps/server/src/deathmatch-room.ts` | room membership with reconnect holds (slot + progress preserved for `RECONNECT_GRACE_TICKS`, rotating tokens), input sequencing/timeout, authoritative simulation adapter, round-ready flow, round statistics accumulation, snapshots and round reset | game-core, maps, net-protocol |
 | `apps/server/src/connection-gate.ts` | per-IP sliding-window connection admission gate with injectable clock | none |
 | `apps/server/test/connection-gate.test.ts` | window limit, per-IP independence, window slide and stale-IP eviction tests | Vitest |
 | `apps/server/test/deathmatch-room.test.ts` | join/leave, input validation, bomb one-shot, snapshot and reset regression tests | Vitest |
@@ -94,6 +102,7 @@ The core is renderer-independent: it does not import Three.js, DOM, WebSocket, a
 | Path | Purpose | Depends on |
 |---|---|---|
 | `packages/net-protocol/src/types.ts` | protocol constants, roster/player/snapshot/message contracts | game-core types |
+| `packages/net-protocol/src/chat.ts` | versioned chat protocol contracts, sanitizers, scope/history constants | none |
 | `packages/net-protocol/src/validation.ts` | strict client/server message parsing, sanitization, input clamping and serialization | protocol types |
 | `packages/net-protocol/src/index.ts` | public protocol export surface | types/validation |
 | `packages/net-protocol/test/validation.test.ts` | valid/invalid wire-message regression tests | Vitest |
@@ -109,9 +118,10 @@ The core is renderer-independent: it does not import Three.js, DOM, WebSocket, a
 | `tools/baku-authoring/build-player-suit.mjs` | repeatable Baku player-suit build/export/preview pipeline | external `F:/Baku/bin/ba.exe` |
 | `tools/baku-authoring/build-reactor-props.mjs` | repeatable Baku reactor-props build/export/preview pipeline | external `F:/Baku/bin/ba.exe` |
 | `tools/baku-authoring/build-reactor-creatures.mjs` | repeatable Baku creature-pack build/export/preview pipeline | external `F:/Baku/bin/ba.exe` |
+| `tools/baku-authoring/render-preview-views.mjs` | multi-angle review preview renderer for built suit/creature .blend assets | external `F:/Baku/bin/ba.exe` |
 | `tools/baku-authoring/scripts/player-suit.js` | procedural 17-bone skinned pressure-suit source generator | Baku/Psychoscript |
 | `tools/baku-authoring/scripts/player-suit-preview-lighting.js` | temporary suit preview lighting rig | Baku/Psychoscript |
-| `tools/baku-authoring/scripts/reactor-props.js` | procedural cargo/organic/plasma-charge source generator with material-group mesh consolidation | Baku/Psychoscript |
+| `tools/baku-authoring/scripts/reactor-props.js` | procedural cargo/organic/plasma-charge, powerup-prop, exit-hatch and wall rib/panel source generator with material-group mesh consolidation | Baku/Psychoscript |
 | `tools/baku-authoring/scripts/reactor-props-preview-lighting.js` | temporary reactor-props preview lighting rig | Baku/Psychoscript |
 | `tools/baku-authoring/scripts/reactor-creatures.js` | procedural simple/slime/broodmass creature generator with packed organic textures | Baku/Psychoscript |
 | `tools/baku-authoring/scripts/reactor-creatures-preview-lighting.js` | temporary creature preview floor/lighting rig | Baku/Psychoscript |

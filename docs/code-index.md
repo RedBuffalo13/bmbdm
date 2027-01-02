@@ -1,6 +1,6 @@
 # Code index
 
-**Status:** live index v4.0 · 2026-12-30
+**Status:** live index v5.0 · 2027-01-02
 **Scope:** public symbols, entry points, deployment packaging and test coverage in the current workspace
 
 ## Root entry points
@@ -36,7 +36,7 @@
 
 | Symbol | Location | Role |
 |---|---|---|
-| `CLASSIC_RULESET` | `src/rules/ruleset.ts` | 30 Hz solo rules constants: movement plus sprint multiplier, bomb fuse/range, powerup caps, 420-second timer (DeathMatch pins 240), enemy speeds, slime-trail length, slime-bomb movement interval/blast range, broodmass hit points |
+| `CLASSIC_RULESET` | `src/rules/ruleset.ts` | 30 Hz solo rules constants: movement plus sprint multiplier, bomb fuse/range, powerup caps, bomb-kick slide speed, 420-second timer (DeathMatch pins 240), enemy speeds, slime-trail length, slime-bomb movement interval/blast range, broodmass hit points, player-body-blocking toggle |
 | `Ruleset` | `src/rules/ruleset.ts` | rules object type |
 | `TilePos`, `Vec2` | `src/grid/types.ts` | logical coordinate types |
 | `TileKind`, `SoftTileKind`, `SoftBlockKind`, `PowerUpType`, `EnemyType`, `GameStatus`, `BombKind` | `src/grid/types.ts` | simulation vocabulary |
@@ -59,7 +59,7 @@
 
 `packages/game-core/test/simulation.test.ts` covers initial loadout, blast preview stopping, fuse/soft-block destruction, powerup reveal/collection/effects, chain reactions, timeout pressure spawns, movement clamping, bomb pass-through/solidification, deterministic seeded enemy movement, enemy blast death, player blast death, enemy contact death, sprint displacement ratio, crawler slime-trail tracking/killing, broodmass slime-bomb drop cadence/blast behavior, multi-hit durability counting per distinct bomb and exit reveal/unlock/relock/victory.
 
-`packages/game-core/test/deathmatch-simulation.test.ts` covers four-slot spawning, per-owner bomb capacity/pass-through, player-kill frag attribution, self-kill exclusion, monster-kill exclusion, spawn protection (including trail death protection), player respawn/loadout reset, monster blast death/respawn, slime-bomb null ownership, crawler trails, broodmass multi-hit durability, monster bomb pass-through, broodmass slime immunity, deterministic seeded movement, unique-winner and draw resolution, and no post-round respawn.
+`packages/game-core/test/deathmatch-simulation.test.ts` covers four-slot spawning, per-owner bomb capacity/pass-through, player-kill frag attribution, self-kill exclusion, monster-kill exclusion, spawn protection (including trail death protection), player respawn/loadout reset, monster blast death/respawn, slime-bomb null ownership, crawler trails, broodmass multi-hit durability, monster bomb pass-through, broodmass slime immunity, deterministic seeded movement, unique-winner and draw resolution, no post-round respawn, bomb-kick contact/sliding mechanics and player body blocking.
 
 ## `packages/maps`
 
@@ -79,10 +79,10 @@
 
 | Symbol | Location | Role |
 |---|---|---|
-| `NET_PROTOCOL_VERSION` | `src/types.ts` | wire protocol version, currently `4` (input `sprint` since v2; snapshot bomb/explosion `kind`, enemy `hitsTaken`/`trailTiles` since v3; v4 adds `hello.room`, `welcome.room`, `queued`) |
+| `NET_PROTOCOL_VERSION` | `src/types.ts` | wire protocol version, currently `5` (input `sprint` since v2; snapshot bomb/explosion `kind`, enemy `hitsTaken`/`trailTiles` since v3; v4 adds `hello.room`, `welcome.room`, `queued`; v5 adds reconnect tokens + `connected` flags and round-ready flow) |
 | `PLAYER_ACCENTS` | `src/types.ts` | cyan/orange/violet/lime slot identity order |
-| `SNAPSHOT_INTERVAL_TICKS`, `ROUND_RESET_TICKS`, `MAX_ROOM_PLAYERS` | `src/types.ts` | snapshot cadence, post-round reset delay and room capacity |
-| `ClientMessage`, `ServerMessage`, `DeathmatchSnapshotState`, `PlayerSnapshot`, `RosterEntry`, `RoomEvent` | `src/types.ts` | wire/state contracts |
+| `SNAPSHOT_INTERVAL_TICKS`, `ROUND_RESET_TICKS`, `MAX_ROOM_PLAYERS`, `RECONNECT_GRACE_TICKS`, `ROUND_READY_TIMEOUT_TICKS` | `src/types.ts` | snapshot cadence, post-round reset delay, room capacity, reconnect hold (1800 ticks) and ready timeout (900 ticks) |
+| `ClientMessage`, `ServerMessage`, `DeathmatchSnapshotState`, `PlayerSnapshot`, `RosterEntry`, `RoomEvent`, `PerfReport` | `src/types.ts` | wire/state contracts including client performance telemetry payload |
 | `parseClientMessage`, `parseServerMessage` | `src/validation.ts` | strict JSON wire validation |
 | `serializeClientMessage`, `serializeServerMessage` | `src/validation.ts` | JSON serialization boundary |
 | `sanitizePlayerName`, `clampInputAxis` | `src/validation.ts` | untrusted-input normalization helpers |
@@ -95,17 +95,18 @@
 
 | Symbol | Location | Role |
 |---|---|---|
-| `DeathmatchRoom` | `src/deathmatch-room.ts` | room membership, input sequencing/timeout, simulation adapter, snapshot mapping and round reset |
-| `RoomManager`, `normalizeRoomCode` | `src/room-manager.ts` | multi-room lifecycle: on-demand creation, hybrid auto/coded matchmaking, capacity enforcement (`MAX_ROOMS`), FIFO queue with ordered admissions, empty-room destruction |
-| server entry | `src/index.ts` | HTTP `/health` (rooms/players/queue counts), optional static client serving, central `upgrade` dispatcher routing `/ws` (game) and `/chat` (chat) to `noServer` WebSocketServers, per-room broadcast/scoped tick loop, 30s ping heartbeat reaping zombie sockets, message validation/rate limiting |
+| `DeathmatchRoom` | `src/deathmatch-room.ts` | room membership with reconnect holds (slot + progress preserved, rotating tokens), input sequencing/timeout, simulation adapter, round-ready flow, round statistics accumulation, snapshot mapping and round reset |
+| `RoomManager`, `normalizeRoomCode` | `src/room-manager.ts` | multi-room lifecycle: on-demand creation, hybrid auto/coded matchmaking, capacity enforcement (`MAX_ROOMS`), FIFO queue with ordered admissions, empty-room destruction, reconnect-slot lookup across rooms |
+| server entry | `src/index.ts` | HTTP `/health` (rooms/players/queue counts), optional static client serving, central `upgrade` dispatcher routing `/ws` (game) and `/chat` (chat) to `noServer` WebSocketServers, per-IP connection admission + hello-timeout, per-room broadcast/scoped tick loop, 30s ping heartbeat reaping zombie sockets, message validation/rate limiting, perf-report/round-stats journaling |
 | `serveStaticFile`, `staticFilePath` | `src/static-files.ts` | safe static path resolution, MIME types, precompressed gzip selection, ETag/304 handling and traversal rejection |
+| `ConnectionGate` | `src/connection-gate.ts` | per-IP sliding-window connection admission checked before the websocket upgrade completes; limits env-configurable (`MAX_CONNECTIONS_PER_IP_PER_MINUTE`, `HELLO_TIMEOUT_MS`), refusals journaled |
 | `ChatService` | `src/chat-service.ts` | `/chat` WebSocket endpoint: scope-isolated lobby/arena chat, per-scope 50-message history, per-connection rate limit, sanitization; exposes `handleUpgrade` for the central upgrade dispatcher |
 
 ## `apps/game`
 
 | Symbol | Location | Role |
 |---|---|---|
-| `createGameApp` | `src/app/create-game-app.ts` | menu and direct-query mode dispatcher; owns the app-level chat panel/socket (general scope in menu+solo, room scope in DeathMatch, T/Enter hotkey) |
+| `createGameApp` | `src/app/create-game-app.ts` | menu and direct-query mode dispatcher with lazy mode loading (dynamic imports prefetched after menu paint; initial bundle 25kB vs 743kB monolith); owns the app-level chat panel/socket (general scope in menu+solo, room scope in DeathMatch, T/Enter hotkey) |
 | `createSoloMode` | `src/app/solo-mode.ts` | solo simulation/input/renderer/HUD/audio loop with reactor-prop preload/fallback |
 | `createDeathmatchMode` | `src/app/deathmatch-mode.ts` | authoritative multiplayer client mode with suit/reactor-prop preload/fallback |
 | `InputSource`, `InputFrame`, `InputKind` | `src/input/input-source.ts` | input abstraction consumed by solo and deathmatch modes |
@@ -113,16 +114,19 @@
 | `PointerLockInput` | `src/input/pointer-lock-input.ts` | keyboard/mouse InputSource: pointer lock, WASD, Shift sprint, bomb sampling, restart |
 | `GamepadInput` | `src/input/gamepad-input.ts` | gamepad InputSource: stick movement/look, LB/L3 sprint, A/RT bomb |
 | `TouchInput` | `src/input/touch-input.ts` | touch InputSource: virtual stick, look drag, BOMB/restart buttons, stick-edge sprint |
-| `DeathmatchSocket` | `src/net/deathmatch-socket.ts` | versioned WebSocket client with strict server-message parsing |
+| `DeathmatchSocket` | `src/net/deathmatch-socket.ts` | versioned WebSocket client with strict server-message parsing and auto-reconnect (per-room token in `localStorage`, rotated on welcome) |
 | `ChatSocket` | `src/net/chat-socket.ts` | chat WebSocket client: hello/subscribe lifecycle, exponential-backoff reconnect, scope switching |
 | `ChatPanel` | `src/ui/chat-panel.ts` | floating collapsible chat overlay (bottom-left): LOBBY/ARENA scope label, unread badge, connection status dot, message log with timestamps; input focus releases pointer lock |
+| `PerfMonitor` | `src/app/perf-monitor.ts` | rolling frame-time statistics (fps avg/1% low); feeds overlay, debug handle and deathmatch perf-reports |
+| `PerfOverlay` | `src/app/perf-overlay.ts` | F3-toggled performance readout active in `?debug=1` sessions |
+| `exposeDebugHandle` | `src/app/debug-handle.ts` | `window.__bmbdm` camera/state/perf automation handle behind `?debug=1` |
 | `SnapshotInterpolator` | `src/net/snapshot-interpolator.ts` | remote entity interpolation |
 | `LocalMotionPredictor` | `src/net/local-motion-predictor.ts` | lightweight local movement prediction/correction smoothing |
 | `ReactorRenderer` | `src/render/reactor-renderer.ts` | build/sync Three.js scene from solo or DeathMatch state, including instanced hard blocks, optional GLB props/creatures and local first-person visual suit offset |
 | `createPlayerSuitModel` | `src/render/player-suit-model.ts` | jointed procedural fallback suit builder |
 | `animatePlayerSuit` | `src/render/player-suit-model.ts` | shared phase-aware idle/walk/spawn-protection skeletal animation |
 | `loadPlayerSuitFactory` | `src/render/player-suit-glb.ts` | load/validate the skinned GLB suit and produce recolorable skeleton-safe instances |
-| `loadReactorPropFactory` | `src/render/reactor-props-glb.ts` | load/validate GLB cargo/organic/plasma-charge templates and produce shared-geometry instances |
+| `loadReactorPropFactory` | `src/render/reactor-props-glb.ts` | load/validate GLB cargo/organic/plasma-charge, powerup-prop, exit-hatch and wall rib/panel templates and produce shared-geometry instances |
 | `applyReactorPropMaterials` | `src/render/reactor-props-glb.ts` | override named GLB prop materials with renderer-owned materials |
 | `loadReactorCreatureFactory` | `src/render/reactor-creatures-glb.ts` | load/validate GLB creature templates, tune readability materials and produce shared-geometry enemy instances |
 | `buildSlimeTrailGeometry` | `src/render/slime-trail-mesh.ts` | procedural organic slime-trail mesh builder: noise-edged domed puddles, satellite droplets, connective smears between adjacent tiles, vertex-color radial falloff, one merged geometry per crawler |
@@ -144,7 +148,7 @@
 | `build-reactor-creatures.mjs` | `tools/baku-authoring/` | repeatable Baku creature-pack session/export/preview build with staged runtime copy |
 | `player-suit.js` | `tools/baku-authoring/scripts/` | procedural 17-bone skinned suit mesh/material/binding source |
 | `player-suit-preview-lighting.js` | `tools/baku-authoring/scripts/` | temporary suit preview lighting rig |
-| `reactor-props.js` | `tools/baku-authoring/scripts/` | procedural cargo/organic/plasma-charge mesh/material source with material-group joins |
+| `reactor-props.js` | `tools/baku-authoring/scripts/` | procedural cargo/organic/plasma-charge, powerup-prop, exit-hatch and wall rib/panel mesh/material source with material-group joins |
 | `reactor-props-preview-lighting.js` | `tools/baku-authoring/scripts/` | temporary reactor-props preview lighting rig |
 | `reactor-creatures.js` | `tools/baku-authoring/scripts/` | procedural simple/slime/broodmass creature mesh/material source with packed organic textures |
 | `reactor-creatures-preview-lighting.js` | `tools/baku-authoring/scripts/` | temporary creature preview floor/lighting rig |
@@ -185,8 +189,8 @@
 | `pnpm build` | passes; production bundle warning only for Three.js chunk size |
 | `pnpm lint` | passes |
 | `pnpm typecheck` | passes, including package tests |
-| `pnpm test` | passes: 147 tests across the workspace |
+| `pnpm test` | passes: 164 tests across the workspace |
 | `pnpm run assets:check` | passes over `assets/generated/runtime` with three files and `unsupportedFiles: []` |
-| server smoke | `GET /health` returns JSON with protocolVersion 4, rooms/queued counts; e2e room-queue harness passes 10/10 |
+| server smoke | `GET /health` returns JSON with protocolVersion 5, rooms/queued counts; e2e room-queue harness passes 10/10; live rate-limit probe verified in production (13th+ rapid connection refused, journaled) |
 | browser smoke | menu, solo mode and DeathMatch mode render at `http://localhost:5173/`; GLB suit and reactor-prop load contracts verified in browser; public DeathMatch smoke rendered at `http://38.180.106.158/` |
 
