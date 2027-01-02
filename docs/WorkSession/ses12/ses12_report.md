@@ -106,3 +106,36 @@ open questions.
 - Advanced enemy behaviors: design direction (chase/wall-pass/spawner
   archetypes classic-canon offers).
 - Shadow-map 2048→1024 tradeoff for weaker machines: quality call.
+
+## Advanced enemy behaviors + shadow lever (final round, deployed)
+
+User-directed design from the classic-canon menu: chase yes, wall-pass no,
+spawner reworked into a boss trigger.
+
+- **Crawler line-of-sight chase** (commit 3f8a25f): corridor-aligned clear
+  LOS turns the crawler toward the player at tile centers and multiplies
+  its speed by 1.5 while visible. Implementation notes: LOS is tile-based
+  (hard tiles and soft blocks break it, bombs do not — monsters pass
+  through bombs); the direction override sits inside chooseEnemyDirection
+  ahead of the random fallback; speed multiplier is a ruleset field.
+  Deathmatch monsters intentionally unchanged — separate simulation,
+  PvP balance was not in scope.
+- **Broodmass boss trigger** (same commit): broodmass entries in solo maps
+  became boss spawn points. The boss arrives when the last non-broodmass
+  hostile dies, immune to explosions still burning at that moment (the
+  punisher pattern — otherwise a chain reaction could kill it unseen).
+  The exit stays locked until the boss falls, so "clear the deck" now has
+  a finale. HUD objective line + three-note descending stinger announce it.
+  Live evidence: warp-300 capture shows HOSTILES 7, not 8.
+- **Test-suite adaptation lesson**: existing broodmass-mechanics tests
+  relied on initial spawning. Broodmass-only maps still work naturally
+  (boss arrives on tick 1), but tests injecting explosions before the
+  first step hit the spawn-immunity shield — they now step once first via
+  a simWithBoss helper. Two tests were passing VACUOUSLY (missing boss
+  meant assertions on empty collections) — split honestly per type.
+  92/92 green.
+- **Shadow map 1024** (commit 0340a64): user accepted the tradeoff for
+  weak machines. Swiftshader capture shows no acne/blockiness, but final
+  judgement belongs to in-game viewing.
+
+Both commits deployed byte-exact (index-BdNE3_hx.js) and pushed.
