@@ -427,9 +427,20 @@ function samplePath(points, t) {
 }
 
 function suckers(parent, prefix, points, count, size) {
+  const boneTotal = points.length;
   for (let index = 1; index <= count; index += 1) {
-    const point = samplePath(points, index / (count + 1));
-    sphere(`${prefix}Sucker`, sucker, parent, [point[0], point[1] + size * 0.22, point[2] - size * 0.28], [size, size * 0.38, size * 0.72], 8, 5);
+    const t = index / (count + 1);
+    const point = samplePath(points, t);
+    const object = sphere(`${prefix}Sucker`, sucker, parent, [point[0], point[1] + size * 0.22, point[2] - size * 0.28], [size, size * 0.38, size * 0.72], 8, 5);
+    // exact bracketing-bone weights from creator knowledge — the same linear
+    // spine mapping the tube ring weights use, so suckers ride their tube surface
+    const scaled = t * (boneTotal - 1);
+    const lower = Math.min(boneTotal - 2, Math.floor(scaled));
+    const frac = scaled - lower;
+    const indices = [];
+    for (let v = 0; v < object.data.vertices.length; v += 1) indices.push(v);
+    vertexGroup(object, `${prefix}TubeBone${lower}`).add(indices, 1 - frac, "REPLACE");
+    vertexGroup(object, `${prefix}TubeBone${lower + 1}`).add(indices, frac, "REPLACE");
   }
 }
 
@@ -819,80 +830,21 @@ function buildCreatureRig(root, spec) {
   return { armature, chains, chainData, boneCount };
 }
 
-function pointSegmentDistance(px, py, pz, ax, ay, az, bx, by, bz) {
-  const abx = bx - ax, aby = by - ay, abz = bz - az;
-  const apx = px - ax, apy = py - ay, apz = pz - az;
-  const len2 = abx * abx + aby * aby + abz * abz;
-  const t = len2 > 0 ? Math.max(0, Math.min(1, (apx * abx + apy * aby + apz * abz) / len2)) : 0;
-  const dx = ax + abx * t - px, dy = ay + aby * t - py, dz = az + abz * t - pz;
-  return Math.sqrt(dx * dx + dy * dy + dz * dz);
-}
-
-// Detail parts (suckers, eyes, veins, teeth, mouth, egg sacs) are rigid small
-// geometry scattered across the creature — suckers ride tentacle spines, veins
-// wind along tubes, claws tip the limbs. Blanket BodyBone binding leaves them
-// hovering while limbs wave, so they bind per-vertex to the nearest rest-pose
-// bone segment: details on the body naturally select BodyBone, details on a
-// limb select that limb's chain bones. Mass materials (flesh/slime body) keep
-// the BodyBone blanket because the remeshed body mass must not grab limb roots.
-const POSITIONAL_WEIGHT_MATERIALS = new Set([
-  "CreatureSucker",
-  "CreatureEyeWhite",
-  "CreaturePupil",
-  "CreatureVein",
-  "CreatureMouth",
-  "CreatureEggSac",
-  "CreatureEggGlow",
-  "CreatureBone",
-]);
-
 function finalizeSkinning(root, armature) {
   const meshes = [];
   for (const object of D.objects) {
     if (object.type !== "MESH" || object.parent !== root) continue;
     meshes.push(object);
   }
-  // rest-pose bone segments copied out as plain data before any per-vertex work
-  const boneSegments = [];
-  for (const bone of armature.data.bones) {
-    const head = bone.head_local;
-    const tail = bone.tail_local;
-    boneSegments.push({
-      name: bone.name + "",
-      hx: head.x, hy: head.y, hz: head.z,
-      tx: tail.x, ty: tail.y, tz: tail.z,
-    });
-  }
   for (const mesh of meshes) {
     selectOnly(mesh);
     bpy.ops.object.transform_apply({ location: true, rotation: true, scale: true });
+    const bodyGroup = vertexGroup(mesh, "BodyBone");
     const ungrouped = [];
     for (let index = 0; index < mesh.data.vertices.length; index += 1) {
       if (mesh.data.vertices[index].groups.length === 0) ungrouped.push(index);
     }
-    const materialName = mesh.data.materials.length > 0 ? mesh.data.materials[0].name + "" : "";
-    if (ungrouped.length > 0 && POSITIONAL_WEIGHT_MATERIALS.has(materialName)) {
-      const byBone = new Map();
-      for (const index of ungrouped) {
-        const co = mesh.data.vertices[index].co;
-        let best = "BodyBone";
-        let bestDist = Infinity;
-        for (const segment of boneSegments) {
-          const distance = pointSegmentDistance(co.x, co.y, co.z, segment.hx, segment.hy, segment.hz, segment.tx, segment.ty, segment.tz);
-          if (distance < bestDist) {
-            bestDist = distance;
-            best = segment.name;
-          }
-        }
-        if (!byBone.has(best)) byBone.set(best, []);
-        byBone.get(best).push(index);
-      }
-      for (const [boneName, indices] of byBone) {
-        vertexGroup(mesh, boneName).add(indices, 1.0, "REPLACE");
-      }
-    } else if (ungrouped.length > 0) {
-      vertexGroup(mesh, "BodyBone").add(ungrouped, 1.0, "REPLACE");
-    }
+    if (ungrouped.length > 0) bodyGroup.add(ungrouped, 1.0, "REPLACE");
     mesh.parent = armature;
     const deform = mesh.modifiers.new("CreatureDeform", "ARMATURE");
     deform.object = armature;

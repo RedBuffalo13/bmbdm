@@ -50,7 +50,7 @@ action.play();
 mixer.setTime(Math.min(freezeT, clip.duration - 0.001));
 
 const camera = new THREE.PerspectiveCamera(45, 1.6, 0.05, 100);
-camera.position.set(2.6, 1.7, 3.2);
+camera.position.set(Number(params.get("cx") ?? "2.6"), Number(params.get("cy") ?? "1.7"), Number(params.get("cz") ?? "3.2"));
 camera.lookAt(0, 0.35, 0);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
